@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{db}/documents/trips/{t} {
+  function signed() { return request.auth != null; }
+  function uid() { return request.auth.uid; }
+  function trip() { return get(/databases/$(db)/documents/trips/$(t)).data; }
+  function seat(s) { return get(/databases/$(db)/documents/trips/$(t)/seats/$(s)).data; }
+  function seated(s) { return exists(/databases/$(db)/documents/trips/$(t)/seats/$(s)); }
+  function secret(s) { return get(/databases/$(db)/documents/trips/$(t)/secrets/$(s)).data; }
+  function mineAfter() { return getAfter(/databases/$(db)/documents/trips/$(t)/members/$(uid())).data; }
+  function me() { return get(/databases/$(db)/documents/trips/$(t)/members/$(uid())).data.seat; }
+  function owns(s) { return signed() && seat(s).uid == uid(); }
+  function member() { return signed() && owns(me()); }
+  function draw() { return get(/databases/$(db)/documents/trips/$(t)/draw/result).data.a; }
+  function SEATS() { return ['s1','s2','s3','s4']; }
+  function changedOnly(k) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(k); }
+  function validDraw(a) { return a.keys().hasOnly(SEATS()) && a.size() == 4
+    && [a.s1.zone,a.s2.zone,a.s3.zone,a.s4.zone].toSet() == ['N','E','S','O'].toSet()
+    && [a.s1.shift,a.s2.shift,a.s3.shift,a.s4.shift].toSet() == ['satA','satB','sunA','sunB'].toSet(); }
+  function validHandoff(h) { return h.keys().hasOnly(['end','cellLat','cellLng','label','km','min','at'])
+    && h.cellLat is int && h.cellLng is int && h.km is int && h.km % 5 == 0 && h.min is int && h.min % 10 == 0
+    && h.label is string && h.label.size() <= 40 && h.end.matches('^1[0-5]:[0-5]0$') && h.at == request.time; }
+
+  allow get: if signed();
+  allow create: if signed() && request.resource.data.keys().hasOnly(['names','shifts','votes','createdAt'])
+    && request.resource.data.names.size() == 4 && request.resource.data.votes == {};
+  allow update: if member() && changedOnly(['votes'])
+    && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
+    && request.resource.data.votes[me()] == true;
+
+  match /secrets/{s} {
+    allow read, update, delete: if false;
+    allow create: if signed() && s in SEATS() && mineAfter().seat == s
+      && request.resource.data.keys().hasOnly(['pinHash']) && request.resource.data.pinHash == mineAfter().pinHash; }
+  match /members/{u} {
+    allow read: if signed() && u == uid();
+    allow create: if signed() && u == uid() && request.resource.data.keys().hasOnly(['seat','pinHash'])
+      && getAfter(/databases/$(db)/documents/trips/$(t)/seats/$(request.resource.data.seat)).data.uid == uid();
+    allow update, delete: if false; }
+  match /seats/{s} {
+    allow read: if signed();
+    allow create: if signed() && s in SEATS() && request.resource.data.keys().hasOnly(['uid','name'])
+      && request.resource.data.uid == uid() && mineAfter().seat == s
+      && getAfter(/databases/$(db)/documents/trips/$(t)/secrets/$(s)).data.pinHash == mineAfter().pinHash;
+    allow update: if signed() && changedOnly(['uid']) && request.resource.data.uid == uid()
+      && mineAfter().seat == s && mineAfter().pinHash == secret(s).pinHash;
+    allow delete: if false; }
+  match /draw/{d} {
+    allow read: if member();
+    allow create: if d == 'result' && member() && seated('s1') && seated('s2') && seated('s3') && seated('s4')
+      && request.resource.data.keys().hasOnly(['a','at']) && request.resource.data.at == request.time
+      && validDraw(request.resource.data.a);
+    allow update, delete: if false; }
+  match /plans/{s} {
+    allow get: if owns(s) || (member() && (request.time >= trip().shifts[resource.data.shift].start
+      || trip().votes.size() == 4));
+    allow create, update: if owns(s) && request.resource.data.shift == draw()[s].shift
+      && request.time < trip().shifts[draw()[s].shift].end;
+    allow list, delete: if false; }
+  match /handoffs/{day} {
+    allow read: if member();
+    allow create, update: if member() && draw()[me()].shift == day + 'A' && validHandoff(request.resource.data); }
+  match /usage/{s} {
+    allow read: if owns(s);
+    allow create: if owns(s) && request.resource.data.n == 1;
+    allow update: if owns(s) && request.resource.data.n == resource.data.n + 1 && request.resource.data.n <= 80; }
+ }
+}
