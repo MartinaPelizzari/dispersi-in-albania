@@ -75,7 +75,7 @@ export function mount(root, ctx) {
       const plan = await generatePlan(await ctx.aiContext());
       if (dead) return;
       const stops = plan.stops.filter((s) => s && s.name && Number.isFinite(s.lat) && Number.isFinite(s.lng));
-      const checked = stops.map((s) => ({ s, c: classify(s, ctx.state.draw[ctx.seat].zone) }));
+      const checked = stops.map((s) => ({ s, c: classify(s, ctx.state.mine.zone) }));
       clear(proposalBox);
       if (!checked.length) { proposalBox.append(h('p', { class: 'msg' }, 'L\'AI non ha proposto tappe valide. Riprova o chiedile consigli a voce.')); }
       else proposalBox.append(h('section', { class: 'card stack' },

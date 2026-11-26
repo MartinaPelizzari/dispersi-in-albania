@@ -1,9 +1,8 @@
 // Avvio, router su hash, intestazione e barra di navigazione.
-import { DEMO } from './config.js';
+import { DEMO, PROVA } from './config.js';
 import { store, getSession, setSession, clearSession } from './store.js';
 import { now } from './clock.js';
 import { SEATS, shiftDay, shiftPart } from './logic.js';
-import { gatePoint } from './zone.js';
 import { h, clear, copyText, fmtDayTime } from './ui/dom.js';
 import * as join from './ui/join.js';
 import * as lobby from './ui/lobby.js';
@@ -26,23 +25,16 @@ const ctx = {
   // Contesto per l'AI (async: legge le tappe già salvate dall'utente)
   async aiContext() {
     const st = ctx.state;
-    const mine = st.draw[ctx.seat];
+    const mine = st.mine;
     const day = shiftDay(mine.shift);
     const part = shiftPart(mine.shift);
-    let otherZone = null;
-    let gate = null;
-    if (part === 'A') {
-      const other = SEATS.find((s) => st.draw[s].shift === day + 'B');
-      otherZone = st.draw[other].zone;
-      gate = gatePoint(otherZone);
-    }
     let stops = [];
     try { stops = (await store.getPlan(ctx.code, ctx.seat, ctx.seat)).plan?.stops || []; } catch { /* senza tappe salvate si va avanti */ }
     return {
       zone: mine.zone, shiftKey: mine.shift, shift: st.trip.shifts[mine.shift],
       name: st.trip.names[SEATS.indexOf(ctx.seat)],
       handoff: part === 'B' && st.handoffs?.[day]?.label !== 'Nessun piano' ? st.handoffs?.[day] || null : null,
-      otherZone, gate, stops,
+      stops,
     };
   },
   async release() { // "non sono io": libera il posto prima dell'estrazione
@@ -101,7 +93,7 @@ function route() {
   if (!session) path = '/';
   else {
     if (!ctx.state?.trip) return;
-    if (!ctx.state.draw) path = '/lobby';
+    if (!ctx.state.drawn) path = '/lobby';
     else if (path === '/' || !views[path]) path = '/missione';
     if (!views[path]) path = '/lobby';
   }
@@ -116,7 +108,7 @@ function route() {
 
 function tabs(path) {
   clear(tabsEl);
-  const show = ctx.state?.draw && path !== '/' && path !== '/lobby';
+  const show = ctx.state?.drawn && path !== '/' && path !== '/lobby';
   tabsEl.hidden = !show;
   document.body.classList.toggle('has-tabs', !!show);
   if (!show) return;
@@ -133,8 +125,9 @@ function chrome() {
   const right = h('div', { class: 'row top-right' });
   if (DEMO) {
     right.append(h('span', { class: 'demo' }, 'DEMO'));
-    if (ctx.code && st?.trip) {
+    if (PROVA && ctx.code && st?.trip) {
       right.append(
+        h('span', { class: 'prova' }, 'Modalità prova: simula gli altri amici'),
         h('label', { for: 'who', class: 'sr' }, 'Sei'),
         h('select', { id: 'who', onchange: async (e) => {
           const seat = e.target.value;

@@ -11,12 +11,18 @@ service cloud.firestore {
   function me() { return get(/databases/$(db)/documents/trips/$(t)/members/$(uid())).data.seat; }
   function owns(s) { return signed() && seat(s).uid == uid(); }
   function member() { return signed() && owns(me()); }
-  function draw() { return get(/databases/$(db)/documents/trips/$(t)/draw/result).data.a; }
+  function assign(s) { return get(/databases/$(db)/documents/trips/$(t)/assign/$(s)).data; }
+  function assignAfter(s) { return getAfter(/databases/$(db)/documents/trips/$(t)/assign/$(s)).data; }
   function SEATS() { return ['s1','s2','s3','s4']; }
   function changedOnly(k) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(k); }
-  function validDraw(a) { return a.keys().hasOnly(SEATS()) && a.size() == 4
-    && [a.s1.zone,a.s2.zone,a.s3.zone,a.s4.zone].toSet() == ['N','E','S','O'].toSet()
-    && [a.s1.shift,a.s2.shift,a.s3.shift,a.s4.shift].toSet() == ['satA','satB','sunA','sunB'].toSet(); }
+  // Le 4 assegnazioni, come saranno dopo il batch, sono una permutazione valida di fette e turni.
+  // Ogni documento è letto una sola volta (limite di 10 accessi per richiesta).
+  function validPerm() {
+    let a1 = assignAfter('s1'); let a2 = assignAfter('s2'); let a3 = assignAfter('s3'); let a4 = assignAfter('s4');
+    return [a1.zone,a2.zone,a3.zone,a4.zone].toSet() == ['N','E','S','O'].toSet()
+      && [a1.shift,a2.shift,a3.shift,a4.shift].toSet() == ['satA','satB','sunA','sunB'].toSet(); }
+  // Il piano (e la fetta) del posto s sono rivelati: turno iniziato oppure voto unanime.
+  function revealed(s) { return request.time >= trip().shifts[assign(s).shift].start || trip().votes.size() == 4; }
   function validShifts(s) { return s.keys().hasOnly(['satA','satB','sunA','sunB'])
     && s.satA.start == timestamp.value(1796457600000)
     && s.satA.end == timestamp.value(1796479200000)
@@ -58,21 +64,33 @@ service cloud.firestore {
     allow update: if signed() && changedOnly(['uid']) && request.resource.data.uid == uid()
       && mineAfter().seat == s && mineAfter().pinHash == secret(s).pinHash;
     allow delete: if owns(s) && !drawn(); }
+  // draw/result è solo un marcatore ("l'estrazione è avvenuta"): le assegnazioni stanno in assign/{s}, una per posto.
   match /draw/{d} {
     allow read: if member();
     allow create: if d == 'result' && member() && seated('s1') && seated('s2') && seated('s3') && seated('s4')
-      && request.resource.data.keys().hasOnly(['a','at']) && request.resource.data.at == request.time
-      && validDraw(request.resource.data.a);
+      && request.resource.data.keys().hasOnly(['at','done']) && request.resource.data.at == request.time
+      && request.resource.data.done == true && validPerm();
+    allow update, delete: if false; }
+  // Ognuno legge solo la propria assegnazione, finché non è rivelata. Solo creazione, nello stesso batch del marcatore.
+  match /assign/{s} {
+    allow get: if owns(s) || (member() && revealed(s));
+    allow list: if false;
+    allow create: if s in SEATS() && member()
+      && existsAfter(/databases/$(db)/documents/trips/$(t)/draw/result)
+      && request.resource.data.keys().hasOnly(['zone','shift'])
+      && request.resource.data.zone in ['N','E','S','O']
+      && request.resource.data.shift in ['satA','satB','sunA','sunB']
+      && validPerm();
     allow update, delete: if false; }
   match /plans/{s} {
-    allow get: if owns(s) || (member() && (request.time >= trip().shifts[draw()[s].shift].start
-      || trip().votes.size() == 4));
-    allow create, update: if owns(s) && request.resource.data.shift == draw()[s].shift
-      && request.time < trip().shifts[draw()[s].shift].end;
+    allow get: if owns(s) || (member() && revealed(s));
+    allow create, update: if owns(s) && request.resource.data.shift == assign(s).shift
+      && request.time < trip().shifts[assign(s).shift].end;
     allow list, delete: if false; }
+  // Il passaggio di consegne del giorno lo legge solo chi ha il turno B di quel giorno, lo scrive solo chi ha il turno A.
   match /handoffs/{day} {
-    allow read: if member();
-    allow create, update: if member() && draw()[me()].shift == day + 'A' && validHandoff(request.resource.data); }
+    allow read: if member() && assign(me()).shift == day + 'B';
+    allow create, update: if member() && assign(me()).shift == day + 'A' && validHandoff(request.resource.data); }
   match /usage/{s} {
     allow read: if owns(s);
     allow create: if owns(s) && request.resource.data.n == 1;

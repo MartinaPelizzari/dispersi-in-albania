@@ -26,13 +26,31 @@ export function drawAssignments(rng = Math.random) {
 export const shiftDay = (shift) => (shift.startsWith('sat') ? 'sat' : 'sun');
 export const shiftPart = (shift) => shift.slice(-1); // 'A' | 'B'
 
-// Specchio delle regole Firestore su plans/{s}: lettura consentita?
-export function canReadPlan({ viewer, owner, draw, votes, now, shifts }) {
+// Specchio delle regole Firestore su assign/{s}: lettura consentita?
+// assign = { s1: {zone, shift}, ... } (nel backend vero ogni documento è letto a parte, qui basta la mappa).
+// Il titolare legge sempre; gli altri membri solo quando il turno del posto è iniziato o i 4 voti sono arrivati.
+export function canReadAssign({ viewer, owner, assign, votes, now, shifts }) {
   if (!viewer) return false;
   if (viewer === owner) return true;
-  if (!draw || !draw[owner]) return false;
+  if (!assign || !assign[owner]) return false;
   if (Object.keys(votes || {}).length === 4) return true;
-  return now >= new Date(shifts[draw[owner].shift].start);
+  return now >= new Date(shifts[assign[owner].shift].start);
+}
+
+// Specchio delle regole su plans/{s}: stessa condizione di assign/{s}
+export const canReadPlan = canReadAssign;
+
+// Specchio delle regole su handoffs/{day}: lo legge solo chi ha il turno B di quel giorno
+export function canReadHandoff({ viewer, day, assign }) {
+  return !!viewer && assign?.[viewer]?.shift === day + 'B';
+}
+
+// Le 4 assegnazioni formano una permutazione valida di fette e turni sui 4 posti? (specchio di validPerm nelle regole)
+export function validAssignments(a) {
+  if (!a || Object.keys(a).sort().join() !== SEATS.join()) return false;
+  const zones = SEATS.map((s) => a[s]?.zone).sort().join();
+  const shifts = SEATS.map((s) => a[s]?.shift).sort().join();
+  return zones === [...ZONE_KEYS].sort().join() && shifts === [...SHIFT_KEYS].sort().join();
 }
 
 export const parseHM = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
@@ -62,13 +80,14 @@ export function roundHandoff({ lat, lng, km, min, endMin }) {
 
 export const cellCenter = (h) => ({ lat: h.cellLat / 20, lng: h.cellLng / 20 });
 
-// Vincoli di consegna. kind 'A': endMin = fine del turno, driveMin = guida fino alla "porta" della fetta B.
+// Vincoli di consegna. kind 'A': endMin = fine del turno, driveMin = guida dall'ultima tappa a Tirana
+// (entro handoffMaxMin minuti da Tirana il turno B può partire in qualunque direzione, senza sapere la sua fetta).
 // kind 'B': endMin = fine ultima tappa, driveMin = rientro a Tirana.
 export function checkConstraints({ kind, endMin, driveMin, cfg = CONFIG }) {
   const warnings = [];
   if (kind === 'A') {
     if (endMin > 15 * 60) warnings.push(`Il turno finisce alle ${fmtHM(endMin)}: l'auto deve essere consegnata entro le 15:00.`);
-    if (driveMin > cfg.handoffMaxMin) warnings.push(`Da lì alla fetta del turno B servono ${Math.round(driveMin)} minuti di guida: il massimo è ${cfg.handoffMaxMin}.`);
+    if (driveMin > cfg.handoffMaxMin) warnings.push(`Da lì a Tirana servono ${Math.round(driveMin)} minuti di guida: alle 15:00 l'auto deve essere entro ${cfg.handoffMaxMin} minuti da Tirana.`);
   } else {
     const back = endMin + driveMin;
     if (back > 23 * 60 + 30) warnings.push(`Con il rientro a Tirana (${Math.round(driveMin)} min) arrivate alle ${fmtHM(Math.round(back))}: oltre le 23:30.`);

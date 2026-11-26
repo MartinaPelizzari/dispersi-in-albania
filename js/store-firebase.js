@@ -1,6 +1,6 @@
 // Backend Firestore + Auth anonima (+ App Check opzionale). Modello dati e regole: vedi firestore.rules e README.
 import { CONFIG } from './config.js';
-import { drawAssignments, genCode, pinHash, fail } from './logic.js';
+import { drawAssignments, genCode, pinHash, fail, SEATS, shiftDay } from './logic.js';
 import { getFirebaseApp } from './firebase-app.js';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import {
@@ -106,12 +106,17 @@ export default {
     }
   },
 
+  // Stato per il client: trip, seats, drawn (il marcatore dell'estrazione c'è), mine (SOLO la mia assegnazione), handoffs (solo se ho il turno B).
   watchTrip(code, seat, cb) {
-    const st = { trip: null, seats: {}, draw: null, handoffs: {} };
-    // Lo stato parte solo quando trip, seats e (se c'è un posto) draw e handoffs sono stati letti almeno una volta:
+    const st = { trip: null, seats: {}, drawn: false, mine: null, handoffs: {} };
+    // Lo stato parte solo quando trip, seats e (se c'è un posto) marcatore e mia assegnazione sono stati letti almeno una volta:
     // così una ricarica non passa dalla sala d'attesa e l'hash resta quello dell'utente.
-    const need = new Set(seat ? ['trip', 'seats', 'draw', 'sat', 'sun'] : ['trip', 'seats']);
-    const got = (k) => { need.delete(k); if (!need.size) cb({ ...st, handoffs: { ...st.handoffs } }); };
+    const need = new Set(seat ? ['trip', 'seats', 'marker', 'mine'] : ['trip', 'seats']);
+    const emit = () => {
+      if (need.size || (st.drawn && !st.mine)) return; // estrazione appena scritta: aspetta anche la mia carta
+      cb({ ...st, handoffs: { ...st.handoffs } });
+    };
+    const got = (k) => { need.delete(k); emit(); };
     const err = (error) => cb({ error });
     const off = [
       onSnapshot(tripRef(code), (s) => { st.trip = s.exists() ? normTrip(s.data()) : null; got('trip'); }, err),
@@ -122,24 +127,50 @@ export default {
       }, err),
     ];
     if (seat) {
-      off.push(onSnapshot(sub(code, 'draw', 'result'), (s) => { st.draw = s.exists() ? s.data().a : null; got('draw'); }, err));
-      for (const day of ['sat', 'sun']) {
-        off.push(onSnapshot(sub(code, 'handoffs', day), (s) => { st.handoffs[day] = s.exists() ? s.data() : null; got(day); }, () => got(day)));
-      }
+      let offHandoff = null;
+      let handoffDay = null;
+      off.push(onSnapshot(sub(code, 'draw', 'result'), (s) => { st.drawn = s.exists(); got('marker'); }, err));
+      off.push(onSnapshot(sub(code, 'assign', seat), (s) => {
+        st.mine = s.exists() ? s.data() : null;
+        // il passaggio di consegne si legge (per regola) solo con il turno B: ci si iscrive dopo aver saputo il proprio turno
+        const day = st.mine?.shift.endsWith('B') ? shiftDay(st.mine.shift) : null;
+        if (day !== handoffDay) {
+          offHandoff?.(); offHandoff = null; handoffDay = day; st.handoffs = {};
+          if (day) {
+            need.add('hoff');
+            offHandoff = onSnapshot(sub(code, 'handoffs', day), (h) => { st.handoffs[day] = h.exists() ? h.data() : null; got('hoff'); }, () => got('hoff'));
+          }
+        }
+        got('mine');
+      }, err));
+      off.push(() => offHandoff?.());
     }
     return () => off.forEach((f) => f());
   },
 
+  // Estrazione: marcatore e 4 assegnazioni nella stessa transazione. Se il marcatore esiste già non fa nulla.
+  // Limite noto: chi esegue l'estrazione ha in memoria tutte le assegnazioni (le regole non possono impedirlo).
   async runDraw(code) {
     await uid();
-    const ref = sub(code, 'draw', 'result');
-    return runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      if (snap.exists()) return snap.data().a;
+    const marker = sub(code, 'draw', 'result');
+    await runTransaction(db, async (tx) => {
+      if ((await tx.get(marker)).exists()) return;
       const a = drawAssignments();
-      tx.set(ref, { a, at: serverTimestamp() });
-      return a;
+      tx.set(marker, { at: serverTimestamp(), done: true });
+      for (const s of SEATS) tx.set(sub(code, 'assign', s), a[s]);
     });
+  },
+
+  // Fetta e turno di un posto: solo il titolare, o un membro quando sono rivelati
+  async getAssign(code, owner) {
+    await uid();
+    try {
+      const s = await getDoc(sub(code, 'assign', owner));
+      return s.exists() ? { assign: s.data() } : { secret: true };
+    } catch (e) {
+      if (denied(e)) return { secret: true };
+      throw e;
+    }
   },
 
   async getPlan(code, owner) {

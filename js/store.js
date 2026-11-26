@@ -2,8 +2,9 @@
 // Metodi del backend (tutti async tranne watchTrip):
 //   createTrip(names) -> code            peekTrip(code) -> { names, seats } | null
 //   join(code, seat, pin) -> { resumed } (errori: bad-pin, other-seat, no-trip)
-//   watchTrip(code, seat, cb) -> unsub   cb({ trip, seats, draw, handoffs } | { error })
-//   runDraw(code) -> assegnazioni        getPlan(code, owner, viewer) -> { plan } | { secret: true }
+//   watchTrip(code, seat, cb) -> unsub   cb({ trip, seats, drawn, mine, handoffs } | { error })
+//   runDraw(code) (scrive marcatore + assign/{s})   getAssign(code, owner, viewer) -> { assign } | { secret: true }
+//   getPlan(code, owner, viewer) -> { plan } | { secret: true }
 //   savePlan(code, seat, shiftKey, stops)  saveHandoff(code, day, handoff)  vote(code, seat)
 //   bumpUsage(code, seat, limit) -> n    getUsage(code, seat) -> n
 import { DEMO } from './config.js';

@@ -1,71 +1,78 @@
-// Riepilogo e rivelazione: ogni piano si sblocca all'inizio del suo turno, oppure quando votano tutti e 4.
+// Riepilogo e rivelazione: fetta, turno e piano di un altro compaiono solo quando sono rivelati
+// (inizio del suo turno, oppure voto unanime). Prima il client non ha nessun dato: la lettura è negata dalle regole.
 import { now } from '../clock.js';
-import { SEATS, canReadPlan } from '../logic.js';
+import { SEATS } from '../logic.js';
 import { ZONES } from '../zone.js';
-import { h, clear, SHIFT_NAMES, hours, fmtDayTime, levelBadge } from './dom.js';
+import { h, clear, SHIFT_NAMES, hours, levelBadge } from './dom.js';
 import { routesMap, SEAT_COLORS } from './map.js';
 
 export function mount(root, ctx) {
   const view = h('div', { class: 'stack' });
   root.append(view);
-  const plans = {}; // seat -> { plan } | { secret: true }
+  const info = {}; // seat -> { assign, plan: { plan } | { secret: true }, at } | { secret: true, at }
   const fetching = new Set();
   let map;
   let mapKey = '';
   let timer;
+  let votesKey = '';
   const mapEl = h('div', { class: 'map tall', role: 'img', 'aria-label': 'Mappa degli itinerari' }); // resta lo stesso nodo tra i render
 
-  const visible = (s) => {
-    const st = ctx.state;
-    return canReadPlan({ viewer: ctx.seat, owner: s, draw: st.draw, votes: st.trip.votes, now: now(), shifts: st.trip.shifts });
-  };
-
+  // Legge la carta (e il piano) di un posto: se non è rivelato la lettura è negata e resta "segreto"
   async function load(s) {
     if (fetching.has(s)) return;
     fetching.add(s);
-    try { plans[s] = { ...(await ctx.store.getPlan(ctx.code, s, ctx.seat)), at: Date.now() }; } catch { plans[s] = { secret: true, at: Date.now() }; }
+    const at = Date.now();
+    try {
+      const a = s === ctx.seat ? { assign: ctx.state.mine } : await ctx.store.getAssign(ctx.code, s, ctx.seat);
+      if (a.secret) info[s] = { secret: true, at };
+      else info[s] = { assign: a.assign, plan: await ctx.store.getPlan(ctx.code, s, ctx.seat), at };
+    } catch { info[s] = { secret: true, at }; }
     fetching.delete(s);
     render();
   }
 
   function render() {
     const st = ctx.state;
-    if (!st.draw) { ctx.go('/lobby'); return; }
+    if (!st.drawn) { ctx.go('/lobby'); return; }
     clear(view);
     const votes = Object.keys(st.trip.votes || {});
+    const vk = votes.sort().join();
+    const forced = vk !== votesKey; // un voto nuovo può aver sbloccato tutto: si riprova subito
+    votesKey = vk;
     const iVoted = !!st.trip.votes?.[ctx.seat];
     const cards = [];
     const items = [];
     let open = 0;
     for (const s of SEATS) {
       const i = SEATS.indexOf(s);
-      const a = st.draw[s];
-      const sh = st.trip.shifts[a.shift];
-      const vis = visible(s);
-      if (vis) open++;
-      // un piano si ricarica (al massimo ogni 25 s) finché il suo turno non è finito: chi lo scrive può ancora modificarlo
-      if (vis && (!plans[s] || (Date.now() - plans[s].at > 25000 && now() < new Date(sh.end)))) load(s);
-      const p = vis ? plans[s] : null;
+      const x = info[s];
+      const a = x?.assign;
+      if (a) open++;
+      // finché non è rivelato si riprova (al massimo ogni 25 s); un piano già letto si ricarica finché il turno non è finito
+      const stale = !x || Date.now() - x.at > 25000 || forced;
+      if (stale && (!a || now() < new Date(st.trip.shifts[a.shift].end))) load(s);
+      const sh = a ? st.trip.shifts[a.shift] : null;
+      const p = a ? x.plan : null;
       const stops = p?.plan?.stops || [];
       if (stops.length) items.push({ label: `${st.trip.names[i]}: ${SHIFT_NAMES[a.shift]}`, color: SEAT_COLORS[s], stops });
       cards.push(h('section', { class: 'card person', style: `--c:${SEAT_COLORS[s]}` },
         h('div', { class: 'row between' },
           h('h2', null, st.trip.names[i], s === ctx.seat ? ' (tu)' : ''),
-          h('span', { class: 'zonetag', style: `background:${ZONES[a.zone].color}` }, ZONES[a.zone].name)),
-        h('p', { class: 'note' }, `${SHIFT_NAMES[a.shift]}, ${hours(sh)}`),
-        !vis ? h('p', { class: 'secret' }, '🤫 Segreto fino a ', fmtDayTime(sh.start), '.')
+          a ? h('span', { class: 'zonetag', style: `background:${ZONES[a.zone].color}` }, ZONES[a.zone].name) : null),
+        a ? h('p', { class: 'note' }, `${SHIFT_NAMES[a.shift]}, ${hours(sh)}`) : null,
+        !a ? h('p', { class: 'secret' }, '🤫 Segreto.')
           : !p ? h('p', { class: 'note' }, 'Carico...')
-          : p.secret ? h('p', { class: 'secret' }, '🤫 Segreto.')
+          : p.secret ? h('p', { class: 'secret' }, '🤫 Piano segreto.')
           : !stops.length ? h('p', { class: 'note' }, 'Nessuna tappa inserita.')
-          : h('ol', { class: 'stops' }, stops.map((x, n) => h('li', { class: 'stop' },
+          : h('ol', { class: 'stops' }, stops.map((y, n) => h('li', { class: 'stop' },
               h('span', { class: 'num', style: `background:${SEAT_COLORS[s]}` }, n + 1),
-              h('div', { class: 'stack tight' }, h('div', { class: 'row between' }, h('strong', null, `${x.time} ${x.name}`), levelBadge(x.check)), x.note ? h('small', null, x.note) : null))))));
+              h('div', { class: 'stack tight' }, h('div', { class: 'row between' }, h('strong', null, `${y.time} ${y.name}`), levelBadge(y.check)), y.note ? h('small', null, y.note) : null))))));
     }
     const all = open === 4;
     view.append(...[
       h('section', { class: 'card' },
         h('h1', null, all ? 'Il viaggio, tutto insieme' : 'Rivelazione'),
-        h('p', null, all ? 'Ecco gli itinerari di tutti.' : 'Ogni piano si apre quando inizia il turno di chi lo ha scritto. Oppure, quando lo decidete tutti e 4, "rivela tutto".'),
+        h('p', null, all ? 'Ecco gli itinerari di tutti.' : 'Fetta, turno e piano degli altri si aprono quando inizia il turno di chi li ha. Oppure, quando lo decidete tutti e 4, "rivela tutto".'),
         all ? null : h('div', { class: 'stack' },
           h('button', { class: 'btn', type: 'button', disabled: iVoted, onclick: async (e) => { e.target.disabled = true; try { await ctx.store.vote(ctx.code, ctx.seat); } catch (err) { e.target.disabled = false; } } }, iVoted ? 'Hai votato' : 'Rivela tutto'),
           h('p', { class: 'note', role: 'status' }, `Voti: ${votes.length} su 4${votes.length ? ` (${votes.map((v) => st.trip.names[SEATS.indexOf(v)]).join(', ')})` : ''}.`))),
@@ -73,7 +80,7 @@ export function mount(root, ctx) {
       items.length ? h('ul', { class: 'legend' }, items.map((it) => h('li', null, h('span', { class: 'sw', style: `background:${it.color}` }), it.label))) : null,
       ...cards].filter(Boolean));
     // la mappa si ridisegna solo se cambiano gli itinerari visibili
-    const key = JSON.stringify(items.map((i) => [i.label, i.stops.map((x) => [x.lat, x.lng, x.time])]));
+    const key = JSON.stringify(items.map((i) => [i.label, i.stops.map((y) => [y.lat, y.lng, y.time])]));
     if (!items.length) { map?.remove(); map = null; mapKey = ''; }
     else if (key !== mapKey) { map?.remove(); map = routesMap(mapEl, items); mapKey = key; }
     else map?.invalidateSize({ animate: false });

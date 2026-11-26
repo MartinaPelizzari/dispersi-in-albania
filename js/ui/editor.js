@@ -1,8 +1,8 @@
 // Editor delle tappe: ricerca luogo, verifica zona, vincoli di consegna, passaggio di consegne.
 import { CONFIG } from '../config.js';
 import { now } from '../clock.js';
-import { SEATS, shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, windowWarnings, tiranaMinutes } from '../logic.js';
-import { ZONES, classify, gatePoint, haversine } from '../zone.js';
+import { shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, windowWarnings, tiranaMinutes } from '../logic.js';
+import { ZONES, classify, haversine } from '../zone.js';
 import { placesOf } from '../places.js';
 import * as geo from '../geo.js';
 import { h, clear, SHIFT_NAMES, lc, hours, levelBadge } from './dom.js';
@@ -12,7 +12,7 @@ export const PROPOSAL_KEY = 'dispersi:proposal';
 
 export function mount(root, ctx) {
   const st0 = ctx.state;
-  const mine = st0.draw[ctx.seat];
+  const mine = st0.mine;
   const zone = mine.zone;
   const z = ZONES[zone];
   const part = shiftPart(mine.shift);
@@ -138,7 +138,7 @@ export function mount(root, ctx) {
     const list = sorted();
     const out = [h('h2', null, 'Vincoli di consegna')];
     if (!list.length) {
-      out.push(h('p', { class: 'note' }, part === 'A' ? 'Quando hai le tappe, controllo che il turno B possa partire.' : 'Quando hai le tappe, controllo che si rientri a Tirana entro le 23:30.'));
+      out.push(h('p', { class: 'note' }, part === 'A' ? 'Quando hai le tappe, controllo che l\'auto sia entro ' + CONFIG.handoffMaxMin + ' minuti da Tirana alle 15:00.' : 'Quando hai le tappe, controllo che si rientri a Tirana entro le 23:30.'));
       return paint(out);
     }
     const last = list.at(-1);
@@ -147,11 +147,9 @@ export function mount(root, ctx) {
     let info = '';
     try {
       if (part === 'A') {
-        const otherSeat = SEATS.find((s) => ctx.state.draw[s].shift === day + 'B');
-        const gate = gatePoint(ctx.state.draw[otherSeat].zone);
-        const d = await geo.drive(last, gate);
+        const d = await geo.drive(last, CONFIG.center);
         if (seq !== evalSeq) return;
-        info = `Dall'ultima tappa alla "porta" della fetta ${ZONES[ctx.state.draw[otherSeat].zone].name}: circa ${Math.round(d.min)} minuti${d.approx ? ' (stima)' : ''}. Fine turno stimata: ${fmtHM(endMin)}.`;
+        info = `Dall'ultima tappa a Tirana: circa ${Math.round(d.min)} minuti${d.approx ? ' (stima)' : ''}. Fine turno stimata: ${fmtHM(endMin)}.`;
         warnings.push(...checkConstraints({ kind: 'A', endMin, driveMin: d.min }).warnings);
       } else {
         const d = await geo.drive(last, CONFIG.center);
@@ -193,7 +191,7 @@ export function mount(root, ctx) {
   async function publishEmptyHandoff() {
     const r = roundHandoff({ lat: CONFIG.center.lat, lng: CONFIG.center.lng, km: 0, min: 0, endMin: 15 * 60 });
     await ctx.store.saveHandoff(ctx.code, day, { ...r, label: 'Nessun piano' });
-    return ' Il turno B vede che non c\'è ancora un piano.';
+    return ' Chi guida dopo di te vede che non c\'è ancora un piano.';
   }
 
   async function publishHandoff() {
@@ -202,7 +200,7 @@ export function mount(root, ctx) {
     const endMin = parseHM(last.time) + CONFIG.stopMin;
     const r = roundHandoff({ lat: last.lat, lng: last.lng, km: d.km, min: d.min, endMin });
     await ctx.store.saveHandoff(ctx.code, day, { ...r, label: label.slice(0, 40) });
-    return ` Il turno B vede solo un'area approssimata (${label}) e l'orario di consegna${r.late ? ', con l\'avviso che finisci dopo le 15:00' : ''}.`;
+    return ` Chi guida dopo di te vede solo un'area approssimata (${label}) e l'orario di consegna${r.late ? ', con l\'avviso che finisci dopo le 15:00' : ''}.`;
   }
 
   // ---------- Proposte dall'AI ----------

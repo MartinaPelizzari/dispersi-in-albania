@@ -29,8 +29,8 @@ function stopMarkers(map, stops, color) {
 }
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// Mappa della fetta: settore, fascia urbana, eventuale area del passaggio di consegne, "porta" e tappe
-export function zoneMap(container, zone, { handoff, gate, stops = [] } = {}) {
+// Mappa della fetta: settore, fascia urbana, eventuale area del passaggio di consegne e tappe
+export function zoneMap(container, zone, { handoff, stops = [] } = {}) {
   const map = base(container);
   const z = ZONES[zone];
   const poly = L.polygon(sectorPolygon(zone), { color: z.color, weight: 2, fillOpacity: 0.15 }).addTo(map);
@@ -41,8 +41,6 @@ export function zoneMap(container, zone, { handoff, gate, stops = [] } = {}) {
     L.rectangle([[c.lat - 0.025, c.lng - 0.025], [c.lat + 0.025, c.lng + 0.025]], { color: '#c1121f', weight: 2, fillOpacity: 0.25 })
       .bindTooltip(`L'auto ti aspetta qui intorno (${handoff.label})`).addTo(map);
   }
-  if (gate) L.circleMarker([gate.lat, gate.lng], { radius: 8, color: '#000', fillColor: '#ffd23f', fillOpacity: 1 })
-    .bindTooltip('"Porta" della fetta del turno B').addTo(map);
   stopMarkers(map, stops, z.color);
   map.fitBounds(poly.getBounds(), { padding: [10, 10], animate: false });
   return map;

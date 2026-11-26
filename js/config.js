@@ -10,6 +10,8 @@ export const firebaseConfig = {
 };
 
 export const DEMO = String(firebaseConfig.apiKey).startsWith('INSERISCI');
+// Modalità prova (solo demo, con ?prova=1): il selettore "sei: posto N" simula gli altri amici da un solo dispositivo
+export const PROVA = DEMO && new URLSearchParams(globalThis.location?.search || '').get('prova') === '1';
 
 export const CONFIG = {
   tripDates: { sat: '2026-12-05', sun: '2026-12-06' },
@@ -25,9 +27,8 @@ export const CONFIG = {
   urbanKm: 3,         // fascia urbana neutra
   tolDeg: 5,          // tolleranza angolare al confine
   tolKm: 1.5,         // tolleranza in km al confine
-  handoffMaxMin: 75,  // minuti massimi di guida dalla fine del turno A alla "porta" del turno B
+  handoffMaxMin: 60,  // minuti massimi di guida da Tirana per l'auto alle 15:00 (fine del turno A)
   stopMin: 45,        // sosta stimata nell'ultima tappa (per calcolare la fine del turno)
-  gateKm: 15,         // distanza della "porta" dal centro, sulla bisettrice della fetta B
   aiModel: 'gemini-3.5-flash-lite',
   aiMsgLimit: 80,     // messaggi AI per persona
   aiBackend: null,    // null = automatico ('firebase' se non demo, altrimenti 'mock'); in futuro 'proxy'

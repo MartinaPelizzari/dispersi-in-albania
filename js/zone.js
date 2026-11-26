@@ -82,8 +82,3 @@ export function sectorPolygon(zone, cfg = CONFIG) {
   }
   return pts;
 }
-
-// "Porta" della fetta: punto sulla bisettrice a gateKm dal centro
-export function gatePoint(zone, cfg = CONFIG) {
-  return destination(cfg.center, ZONES[zone].center, cfg.gateKm);
-}
