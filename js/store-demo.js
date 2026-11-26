@@ -51,6 +51,14 @@ export default {
     }
   },
 
+  async release(code, seat) {
+    const t = need(code);
+    if (t.draw) throw fail('drawn', 'L\'estrazione è già avvenuta.');
+    delete t.seats[seat];
+    delete t.pins[seat];
+    write(code, t);
+  },
+
   watchTrip(code, seat, cb) {
     const emit = () => {
       const t = read(code);

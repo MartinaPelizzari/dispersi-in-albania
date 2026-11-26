@@ -3,6 +3,7 @@ import { DEMO } from './config.js';
 import { store, getSession, setSession, clearSession } from './store.js';
 import { now } from './clock.js';
 import { SEATS, shiftDay, shiftPart } from './logic.js';
+import { gatePoint } from './zone.js';
 import { h, clear, copyText, fmtDayTime } from './ui/dom.js';
 import * as join from './ui/join.js';
 import * as lobby from './ui/lobby.js';
@@ -22,16 +23,31 @@ const ctx = {
   store, code: null, seat: null, state: null, now,
   go(path) { if (location.hash !== '#' + path) location.hash = '#' + path; else route(); },
   joined(code, seat) { setSession({ code, seat }); location.hash = '#/'; start(); },
-  aiContext() {
+  // Contesto per l'AI (async: legge le tappe già salvate dall'utente)
+  async aiContext() {
     const st = ctx.state;
     const mine = st.draw[ctx.seat];
     const day = shiftDay(mine.shift);
+    const part = shiftPart(mine.shift);
+    let otherZone = null;
+    let gate = null;
+    if (part === 'A') {
+      const other = SEATS.find((s) => st.draw[s].shift === day + 'B');
+      otherZone = st.draw[other].zone;
+      gate = gatePoint(otherZone);
+    }
+    let stops = [];
+    try { stops = (await store.getPlan(ctx.code, ctx.seat, ctx.seat)).plan?.stops || []; } catch { /* senza tappe salvate si va avanti */ }
     return {
       zone: mine.zone, shiftKey: mine.shift, shift: st.trip.shifts[mine.shift],
       name: st.trip.names[SEATS.indexOf(ctx.seat)],
-      handoff: shiftPart(mine.shift) === 'B' ? st.handoffs?.[day] || null : null,
-      stops: [],
+      handoff: part === 'B' && st.handoffs?.[day]?.label !== 'Nessun piano' ? st.handoffs?.[day] || null : null,
+      otherZone, gate, stops,
     };
+  },
+  async release() { // "non sono io": libera il posto prima dell'estrazione
+    await store.release(ctx.code, ctx.seat);
+    leave();
   },
 };
 

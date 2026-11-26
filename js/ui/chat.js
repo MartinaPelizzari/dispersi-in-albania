@@ -38,7 +38,12 @@ export function mount(root, ctx) {
   function say(role, text) { history.push({ role, text }); save(); paintLog(); }
 
   async function spend() {
-    used = await ctx.store.bumpUsage(ctx.code, ctx.seat, CONFIG.aiMsgLimit);
+    try {
+      used = await ctx.store.bumpUsage(ctx.code, ctx.seat, CONFIG.aiMsgLimit);
+    } catch (e) {
+      if (e?.code === 'permission-denied') { const l = new Error('Messaggi finiti.'); l.limit = true; throw l; } // le regole rifiutano oltre il limite
+      throw e;
+    }
     paintCounter();
   }
 
@@ -46,12 +51,15 @@ export function mount(root, ctx) {
     text = text.trim();
     if (!text || busy) return;
     setBusy(true);
+    let pushed = false;
     try {
       await spend();
       say('user', text);
-      const reply = await chat(history, ctx.aiContext());
+      pushed = true;
+      const reply = await chat(history, await ctx.aiContext());
       if (!dead) say('ai', reply);
     } catch (e) {
+      if (pushed && history.at(-1)?.role === 'user') { history.pop(); save(); if (!dead) { paintLog(); input.value ||= text; } } // il messaggio senza risposta non resta in cronologia
       if (!dead) { log.append(h('div', { class: 'bubble err', role: 'alert' }, explainAiError(e))); log.scrollTop = log.scrollHeight; }
     }
     if (!dead) setBusy(false);
@@ -64,7 +72,7 @@ export function mount(root, ctx) {
     proposalBox.append(h('p', { class: 'note' }, 'L\'AI sta preparando il piano...'));
     try {
       await spend();
-      const plan = await generatePlan(ctx.aiContext());
+      const plan = await generatePlan(await ctx.aiContext());
       if (dead) return;
       const stops = plan.stops.filter((s) => s && s.name && Number.isFinite(s.lat) && Number.isFinite(s.lng));
       const checked = stops.map((s) => ({ s, c: classify(s, ctx.state.draw[ctx.seat].zone) }));

@@ -11,12 +11,23 @@ async function model(ctx, generationConfig) {
   return getGenerativeModel(ai, { model: CONFIG.aiModel, systemInstruction: systemPrompt(ctx), generationConfig });
 }
 
+// Ruoli che si alternano: i messaggi consecutivi dello stesso ruolo si fondono
+function alternate(history) {
+  const out = [];
+  for (const x of history) {
+    const role = x.role === 'ai' ? 'model' : 'user';
+    if (out.at(-1)?.role === role) out.at(-1).text += `\n${x.text}`;
+    else out.push({ role, text: x.text });
+  }
+  return out;
+}
+
 export async function chat(history, ctx) {
   const m = await model(ctx);
-  const last = history.at(-1);
-  const past = history.slice(0, -1).map((x) => ({ role: x.role === 'ai' ? 'model' : 'user', parts: [{ text: x.text }] }));
-  while (past.length && past[0].role !== 'user') past.shift(); // Gemini vuole la cronologia che parte da "user"
-  const session = m.startChat({ history: past.slice(-20) });
+  const turns = alternate(history);
+  const last = turns.pop(); // l'ultimo è il messaggio da inviare (ruolo user)
+  while (turns.length && turns[0].role !== 'user') turns.shift(); // Gemini vuole la cronologia che parte da "user"
+  const session = m.startChat({ history: turns.slice(-20).map((x) => ({ role: x.role, parts: [{ text: x.text }] })) });
   const res = await session.sendMessage(last.text);
   return res.response.text();
 }

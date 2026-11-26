@@ -56,6 +56,7 @@ export function roundHandoff({ lat, lng, km, min, endMin }) {
     cellLng: Math.round(lng * 20),
     km: Math.round(km / 5) * 5,
     min: Math.round(min / 10) * 10,
+    late: endMin > 15 * 60, // la fine reale sfora le 15:00 (il valore "end" resta limitato per le regole)
   };
 }
 

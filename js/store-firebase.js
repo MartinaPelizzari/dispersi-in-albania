@@ -93,22 +93,38 @@ export default {
     }
   },
 
+  // "Non sono io": libera il posto prima dell'estrazione (members, seats e secrets, solo dal titolare: vedi le regole)
+  async release(code, seat) {
+    const me = await uid();
+    const b = writeBatch(db);
+    b.delete(sub(code, 'members', me));
+    b.delete(sub(code, 'seats', seat));
+    b.delete(sub(code, 'secrets', seat));
+    try { await b.commit(); } catch (e) {
+      if (denied(e)) throw fail('drawn', 'Non si può più cambiare posto: l\'estrazione è già avvenuta o il posto non è tuo.');
+      throw e;
+    }
+  },
+
   watchTrip(code, seat, cb) {
     const st = { trip: null, seats: {}, draw: null, handoffs: {} };
-    const emit = () => cb({ ...st });
+    // Lo stato parte solo quando trip, seats e (se c'è un posto) draw e handoffs sono stati letti almeno una volta:
+    // così una ricarica non passa dalla sala d'attesa e l'hash resta quello dell'utente.
+    const need = new Set(seat ? ['trip', 'seats', 'draw', 'sat', 'sun'] : ['trip', 'seats']);
+    const got = (k) => { need.delete(k); if (!need.size) cb({ ...st, handoffs: { ...st.handoffs } }); };
     const err = (error) => cb({ error });
     const off = [
-      onSnapshot(tripRef(code), (s) => { st.trip = s.exists() ? normTrip(s.data()) : null; emit(); }, err),
+      onSnapshot(tripRef(code), (s) => { st.trip = s.exists() ? normTrip(s.data()) : null; got('trip'); }, err),
       onSnapshot(collection(db, 'trips', code, 'seats'), (qs) => {
         st.seats = {};
         qs.forEach((d) => { st.seats[d.id] = d.data(); });
-        emit();
+        got('seats');
       }, err),
     ];
     if (seat) {
-      off.push(onSnapshot(sub(code, 'draw', 'result'), (s) => { st.draw = s.exists() ? s.data().a : null; emit(); }, err));
+      off.push(onSnapshot(sub(code, 'draw', 'result'), (s) => { st.draw = s.exists() ? s.data().a : null; got('draw'); }, err));
       for (const day of ['sat', 'sun']) {
-        off.push(onSnapshot(sub(code, 'handoffs', day), (s) => { st.handoffs = { ...st.handoffs, [day]: s.exists() ? s.data() : null }; emit(); }, () => {}));
+        off.push(onSnapshot(sub(code, 'handoffs', day), (s) => { st.handoffs[day] = s.exists() ? s.data() : null; got(day); }, () => got(day)));
       }
     }
     return () => off.forEach((f) => f());

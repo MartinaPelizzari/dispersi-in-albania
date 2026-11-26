@@ -23,7 +23,7 @@ export function describeContext(ctx) {
   else if (ctx.handoff) start = `si parte dall'area di ${ctx.handoff.label}, a circa ${ctx.handoff.km} km e ${ctx.handoff.min} minuti di guida da Tirana (coordinate approssimate ${ctx.handoff.cellLat / 20}, ${ctx.handoff.cellLng / 20}), dalle ${ctx.handoff.end}`;
   else start = `si parte da Tirana alle ${fmtHM(tiranaMinutes(sh.start))} (il turno A non ha ancora indicato dove lascerà l'auto)`;
   const constraints = part === 'A'
-    ? `Il turno deve finire entro le 15:00 con l'auto in un punto da cui il turno B possa partire: al massimo ${CONFIG.handoffMaxMin} minuti di guida dalla "porta" della fetta del turno B. Pranzo incluso.`
+    ? `Il turno deve finire entro le 15:00 con l'auto in un punto da cui il turno B possa partire: al massimo ${CONFIG.handoffMaxMin} minuti di guida dalla "porta" della fetta del turno B${ctx.otherZone ? ` (nello stesso giorno il turno B è nella fetta ${ZONES[ctx.otherZone].name}; la porta è il punto ${ctx.gate.lat.toFixed(4)}, ${ctx.gate.lng.toFixed(4)}, a ${CONFIG.gateKm} km da Tirana)` : ''}. Pranzo incluso. Tieni l'ultima tappa vicina a quella porta.`
     : `Il turno B deve far rientrare tutti a Tirana entro le 23:30 (si dorme a Tirana). Prevedi la cena e il tempo di rientro.`;
   return { z, part, day, hours, start, constraints };
 }

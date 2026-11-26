@@ -11,7 +11,9 @@ export function mount(root, ctx) {
   const plans = {}; // seat -> { plan } | { secret: true }
   const fetching = new Set();
   let map;
+  let mapKey = '';
   let timer;
+  const mapEl = h('div', { class: 'map tall', role: 'img', 'aria-label': 'Mappa degli itinerari' }); // resta lo stesso nodo tra i render
 
   const visible = (s) => {
     const st = ctx.state;
@@ -21,7 +23,7 @@ export function mount(root, ctx) {
   async function load(s) {
     if (fetching.has(s)) return;
     fetching.add(s);
-    try { plans[s] = await ctx.store.getPlan(ctx.code, s, ctx.seat); } catch { plans[s] = { secret: true }; }
+    try { plans[s] = { ...(await ctx.store.getPlan(ctx.code, s, ctx.seat)), at: Date.now() }; } catch { plans[s] = { secret: true, at: Date.now() }; }
     fetching.delete(s);
     render();
   }
@@ -29,7 +31,6 @@ export function mount(root, ctx) {
   function render() {
     const st = ctx.state;
     if (!st.draw) { ctx.go('/lobby'); return; }
-    if (map) { map.remove(); map = null; }
     clear(view);
     const votes = Object.keys(st.trip.votes || {});
     const iVoted = !!st.trip.votes?.[ctx.seat];
@@ -42,7 +43,8 @@ export function mount(root, ctx) {
       const sh = st.trip.shifts[a.shift];
       const vis = visible(s);
       if (vis) open++;
-      if (vis && !plans[s]) load(s);
+      // un piano si ricarica (al massimo ogni 25 s) finché il suo turno non è finito: chi lo scrive può ancora modificarlo
+      if (vis && (!plans[s] || (Date.now() - plans[s].at > 25000 && now() < new Date(sh.end)))) load(s);
       const p = vis ? plans[s] : null;
       const stops = p?.plan?.stops || [];
       if (stops.length) items.push({ label: `${st.trip.names[i]}: ${SHIFT_NAMES[a.shift]}`, color: SEAT_COLORS[s], stops });
@@ -67,10 +69,14 @@ export function mount(root, ctx) {
         all ? null : h('div', { class: 'stack' },
           h('button', { class: 'btn', type: 'button', disabled: iVoted, onclick: async (e) => { e.target.disabled = true; try { await ctx.store.vote(ctx.code, ctx.seat); } catch (err) { e.target.disabled = false; } } }, iVoted ? 'Hai votato' : 'Rivela tutto'),
           h('p', { class: 'note', role: 'status' }, `Voti: ${votes.length} su 4${votes.length ? ` (${votes.map((v) => st.trip.names[SEATS.indexOf(v)]).join(', ')})` : ''}.`))),
-      items.length ? h('div', { class: 'map tall', id: 'rmap', role: 'img', 'aria-label': 'Mappa degli itinerari' }) : null,
+      items.length ? mapEl : null,
       items.length ? h('ul', { class: 'legend' }, items.map((it) => h('li', null, h('span', { class: 'sw', style: `background:${it.color}` }), it.label))) : null,
       ...cards].filter(Boolean));
-    if (items.length) map = routesMap(view.querySelector('#rmap'), items);
+    // la mappa si ridisegna solo se cambiano gli itinerari visibili
+    const key = JSON.stringify(items.map((i) => [i.label, i.stops.map((x) => [x.lat, x.lng, x.time])]));
+    if (!items.length) { map?.remove(); map = null; mapKey = ''; }
+    else if (key !== mapKey) { map?.remove(); map = routesMap(mapEl, items); mapKey = key; }
+    else map?.invalidateSize({ animate: false });
   }
 
   render();

@@ -17,26 +17,39 @@ service cloud.firestore {
   function validDraw(a) { return a.keys().hasOnly(SEATS()) && a.size() == 4
     && [a.s1.zone,a.s2.zone,a.s3.zone,a.s4.zone].toSet() == ['N','E','S','O'].toSet()
     && [a.s1.shift,a.s2.shift,a.s3.shift,a.s4.shift].toSet() == ['satA','satB','sunA','sunB'].toSet(); }
-  function validHandoff(h) { return h.keys().hasOnly(['end','cellLat','cellLng','label','km','min','at'])
+  function validShifts(s) { return s.keys().hasOnly(['satA','satB','sunA','sunB'])
+    && s.satA.start == timestamp.value(1796457600000)
+    && s.satA.end == timestamp.value(1796479200000)
+    && s.satB.start == timestamp.value(1796479200000)
+    && s.satB.end == timestamp.value(1796509800000)
+    && s.sunA.start == timestamp.value(1796544000000)
+    && s.sunA.end == timestamp.value(1796565600000)
+    && s.sunB.start == timestamp.value(1796565600000)
+    && s.sunB.end == timestamp.value(1796596200000); }
+  function drawn() { return exists(/databases/$(db)/documents/trips/$(t)/draw/result); }
+  function validHandoff(h) { return h.keys().hasOnly(['end','cellLat','cellLng','label','km','min','late','at'])
     && h.cellLat is int && h.cellLng is int && h.km is int && h.km % 5 == 0 && h.min is int && h.min % 10 == 0
-    && h.label is string && h.label.size() <= 40 && h.end.matches('^1[0-5]:[0-5]0$') && h.at == request.time; }
+    && h.late is bool && h.label is string && h.label.size() <= 40 && h.end.matches('^1[0-5]:[0-5]0$') && h.at == request.time; }
 
   allow get: if signed();
   allow create: if signed() && request.resource.data.keys().hasOnly(['names','shifts','votes','createdAt'])
-    && request.resource.data.names.size() == 4 && request.resource.data.votes == {};
+    && request.resource.data.names.size() == 4 && request.resource.data.votes == {}
+    && validShifts(request.resource.data.shifts);
   allow update: if member() && changedOnly(['votes'])
     && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
     && request.resource.data.votes[me()] == true;
 
   match /secrets/{s} {
-    allow read, update, delete: if false;
+    allow read, update: if false;
+    allow delete: if owns(s) && !drawn();
     allow create: if signed() && s in SEATS() && mineAfter().seat == s
       && request.resource.data.keys().hasOnly(['pinHash']) && request.resource.data.pinHash == mineAfter().pinHash; }
   match /members/{u} {
     allow read: if signed() && u == uid();
     allow create: if signed() && u == uid() && request.resource.data.keys().hasOnly(['seat','pinHash'])
       && getAfter(/databases/$(db)/documents/trips/$(t)/seats/$(request.resource.data.seat)).data.uid == uid();
-    allow update, delete: if false; }
+    allow update: if false;
+    allow delete: if signed() && u == uid() && !drawn(); }
   match /seats/{s} {
     allow read: if signed();
     allow create: if signed() && s in SEATS() && request.resource.data.keys().hasOnly(['uid','name'])
@@ -44,7 +57,7 @@ service cloud.firestore {
       && getAfter(/databases/$(db)/documents/trips/$(t)/secrets/$(s)).data.pinHash == mineAfter().pinHash;
     allow update: if signed() && changedOnly(['uid']) && request.resource.data.uid == uid()
       && mineAfter().seat == s && mineAfter().pinHash == secret(s).pinHash;
-    allow delete: if false; }
+    allow delete: if owns(s) && !drawn(); }
   match /draw/{d} {
     allow read: if member();
     allow create: if d == 'result' && member() && seated('s1') && seated('s2') && seated('s3') && seated('s4')
@@ -52,7 +65,7 @@ service cloud.firestore {
       && validDraw(request.resource.data.a);
     allow update, delete: if false; }
   match /plans/{s} {
-    allow get: if owns(s) || (member() && (request.time >= trip().shifts[resource.data.shift].start
+    allow get: if owns(s) || (member() && (request.time >= trip().shifts[draw()[s].shift].start
       || trip().votes.size() == 4));
     allow create, update: if owns(s) && request.resource.data.shift == draw()[s].shift
       && request.time < trip().shifts[draw()[s].shift].end;

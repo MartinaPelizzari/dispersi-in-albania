@@ -24,10 +24,11 @@ export async function generatePlan(ctx) {
 export function explainAiError(e) {
   const msg = String(e?.message || e);
   const code = String(e?.code || '');
+  if (e?.limit) return `Hai finito i ${CONFIG.aiMsgLimit} messaggi AI a disposizione.`;
   if (/app-?check|appcheck/i.test(code + msg)) return 'L\'AI ha rifiutato la richiesta: App Check non è configurato bene per questo sito (vedi README).';
+  if (/404|not found|is not found|no longer available/i.test(msg)) return `Il modello AI "${CONFIG.aiModel}" non esiste o non è più disponibile: cambia aiModel in js/config.js.`;
+  if (/429|quota|RESOURCE_EXHAUSTED|rate/i.test(msg)) return 'L\'AI ha finito la quota gratuita per ora. Riprova tra un po\'.';
   if (/403|permission|API key|not enabled|PERMISSION_DENIED|API_NOT_ENABLED/i.test(msg)) return 'L\'AI non è ancora attiva per questo progetto: serve abilitare Firebase AI Logic con la Gemini Developer API (vedi README).';
-  if (/429|quota|RESOURCE_EXHAUSTED/i.test(msg)) return 'L\'AI ha finito la quota gratuita per ora. Riprova tra un po\'.';
   if (/fetch|network|Failed to fetch/i.test(msg)) return 'Non riesco a raggiungere l\'AI: controlla la connessione.';
-  if (e?.limit) return `Hai finito i ${CONFIG.aiMsgLimit} messaggi a disposizione.`;
   return `Qualcosa è andato storto con l'AI: ${msg}`;
 }

@@ -9,10 +9,14 @@ export function mount(root, ctx) {
   const view = h('div', { class: 'stack' });
   root.append(view);
   let map;
+  let lastKey = '';
 
   function render() {
     const st = ctx.state;
     if (!st.draw) { ctx.go('/lobby'); return; }
+    const key = JSON.stringify([st.draw, st.trip.names, st.trip.shifts, st.handoffs?.[shiftDay(st.draw[ctx.seat].shift)]]);
+    if (key === lastKey) return; // niente da ridisegnare: la mappa resta com'è
+    lastKey = key;
     if (map) { map.remove(); map = null; }
     clear(view);
     const mine = st.draw[ctx.seat];
@@ -20,7 +24,8 @@ export function mount(root, ctx) {
     const part = shiftPart(mine.shift);
     const day = shiftDay(mine.shift);
     const sh = st.trip.shifts[mine.shift];
-    const handoff = part === 'B' ? st.handoffs?.[day] : null;
+    const rawHandoff = part === 'B' ? st.handoffs?.[day] : null;
+    const handoff = rawHandoff?.label === 'Nessun piano' ? null : rawHandoff;
     const otherShift = day + (part === 'A' ? 'B' : 'A');
     const otherSeat = SEATS.find((s) => st.draw[s].shift === otherShift);
     const gate = part === 'A' ? gatePoint(st.draw[otherSeat].zone) : null;
@@ -44,7 +49,7 @@ export function mount(root, ctx) {
       part === 'B' ? h('section', { class: 'card' },
         h('h2', null, 'Passaggio di consegne'),
         handoff
-          ? h('p', null, `Dalle ${handoff.end} l'auto ti aspetta nei dintorni di ${handoff.label}, a circa ${handoff.km} km da Tirana (${handoff.min} minuti di guida). L'area è approssimata, il riquadro rosso sulla mappa: non conosci le tappe del turno A.`)
+          ? h('p', null, `Dalle ${handoff.end} l'auto ti aspetta nei dintorni di ${handoff.label}, a circa ${handoff.km} km da Tirana (${handoff.min} minuti di guida). L'area è approssimata, il riquadro rosso sulla mappa: non conosci le tappe del turno A.${handoff.late ? ' Attenzione: il turno A prevede di finire dopo le 15:00, quindi l\'auto potrebbe arrivare in ritardo.' : ''}`)
           : h('p', null, 'Il turno A non ha ancora salvato il suo piano, quindi per ora non c\'è un passaggio di consegne. Se non cambia nulla, parti da Tirana alle 15:00.')) : null,
       h('section', { class: 'card' }, h('h2', null, 'Vincoli'), h('ul', null, rules.map((r) => h('li', null, r)))),
       h('div', { class: 'actions' },

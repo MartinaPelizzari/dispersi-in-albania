@@ -179,7 +179,7 @@ export function mount(root, ctx) {
       stops = sorted();
       await ctx.store.savePlan(ctx.code, ctx.seat, mine.shift, stops);
       let extra = '';
-      if (part === 'A' && stops.length) extra = await publishHandoff();
+      if (part === 'A') extra = stops.length ? await publishHandoff() : await publishEmptyHandoff();
       dirty = false;
       saveBtn.textContent = 'Salva il piano';
       notice.textContent = `Piano salvato.${extra}`;
@@ -189,13 +189,20 @@ export function mount(root, ctx) {
     saveBtn.disabled = false;
   }
 
+  // Piano A svuotato: il passaggio di consegne precedente non deve restare (le regole non permettono delete)
+  async function publishEmptyHandoff() {
+    const r = roundHandoff({ lat: CONFIG.center.lat, lng: CONFIG.center.lng, km: 0, min: 0, endMin: 15 * 60 });
+    await ctx.store.saveHandoff(ctx.code, day, { ...r, label: 'Nessun piano' });
+    return ' Il turno B vede che non c\'è ancora un piano.';
+  }
+
   async function publishHandoff() {
     const last = stops.at(-1);
     const [d, label] = await Promise.all([geo.drive(CONFIG.center, last), geo.reverseLabel(last.lat, last.lng)]);
     const endMin = parseHM(last.time) + CONFIG.stopMin;
     const r = roundHandoff({ lat: last.lat, lng: last.lng, km: d.km, min: d.min, endMin });
     await ctx.store.saveHandoff(ctx.code, day, { ...r, label: label.slice(0, 40) });
-    return ' Il turno B vede solo un\'area approssimata (' + label + ') e l\'orario di consegna.';
+    return ` Il turno B vede solo un'area approssimata (${label}) e l'orario di consegna${r.late ? ', con l\'avviso che finisci dopo le 15:00' : ''}.`;
   }
 
   // ---------- Proposte dall'AI ----------

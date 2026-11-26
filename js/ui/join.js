@@ -94,8 +94,11 @@ export function mount(root, ctx) {
       const pinLabel = h('label', { for: 'pin' }, 'PIN');
       const pinHelp = h('p', { class: 'note', id: 'pinhelp' });
       pin.setAttribute('aria-describedby', 'pinhelp');
+      const pin2 = h('input', { id: 'pin2', type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: CONFIG.pinLength });
+      const pin2Field = h('div', { class: 'field', hidden: true }, h('label', { for: 'pin2' }, 'Ripeti il PIN'), pin2);
       const out = h('p', { class: 'msg', role: 'alert' });
       const setHelp = () => {
+        pin2Field.hidden = !chosen || !!info.seats[chosen];
         const taken = chosen && info.seats[chosen];
         pinLabel.textContent = taken ? 'Il tuo PIN' : `Scegli un PIN di ${CONFIG.pinLength} cifre`;
         pinHelp.textContent = taken
@@ -114,6 +117,11 @@ export function mount(root, ctx) {
         out.textContent = '';
         if (!chosen) { out.textContent = 'Scegli il tuo nome.'; return; }
         if (!pinRe.test(pin.value)) { out.textContent = `Il PIN è di ${CONFIG.pinLength} cifre.`; return; }
+        if (!info.seats[chosen]) {
+          if (pin2.value !== pin.value) { out.textContent = 'I due PIN non coincidono.'; return; }
+          const name = info.names[SEATS.indexOf(chosen)];
+          if (!confirm(`Sei davvero ${name}? Una volta scelto il posto, solo tu potrai rientrare con il PIN.`)) return;
+        }
         btn.disabled = true;
         try {
           await ctx.store.join(c, chosen, pin.value);
@@ -126,6 +134,7 @@ export function mount(root, ctx) {
       } },
       h('fieldset', null, h('legend', null, 'Chi sei?'), ...radios),
       h('div', { class: 'field' }, pinLabel, pin, pinHelp),
+      pin2Field,
       out, btn));
       setHelp();
     }

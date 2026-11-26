@@ -21,11 +21,12 @@ test('estrazione: con rng fisso è deterministica, con rng diversi varia', () =>
 
 test('roundHandoff: cella 0,05 come interi, km a 5, minuti a 10, ora a 10 minuti', () => {
   const h = roundHandoff({ lat: 40.7058, lng: 19.9522, km: 69.2, min: 87, endMin: 14 * 60 + 33 });
-  assert.deepEqual(h, { end: '14:30', cellLat: 814, cellLng: 399, km: 70, min: 90 });
+  assert.deepEqual(h, { end: '14:30', cellLat: 814, cellLng: 399, km: 70, min: 90, late: false });
   assert.ok(Number.isInteger(h.cellLat) && Number.isInteger(h.cellLng));
   assert.match(h.end, /^1[0-5]:[0-5]0$/);
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 0, min: 4, endMin: 8 * 60 }).end, '10:00');
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 17 * 60 }).end, '15:50');
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 17 * 60 }).late, true);
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 14 * 60 + 56 }).end, '15:00');
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2.4, min: 4, endMin: 12 * 60 }).km, 0);
 });

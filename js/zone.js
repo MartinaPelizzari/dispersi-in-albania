@@ -2,10 +2,10 @@
 import { CONFIG } from './config.js';
 
 export const ZONES = {
-  N: { key: 'N', name: 'Nord', center: 0, color: '#2a7de1' },
-  E: { key: 'E', name: 'Est', center: 90, color: '#e08a00' },
-  S: { key: 'S', name: 'Sud', center: 180, color: '#2e9e5b' },
-  O: { key: 'O', name: 'Ovest', center: 270, color: '#c2410c' },
+  N: { key: 'N', name: 'Nord', center: 0, color: '#1a5fb4' },
+  E: { key: 'E', name: 'Est', center: 90, color: '#9a5b00' },
+  S: { key: 'S', name: 'Sud', center: 180, color: '#1f7a45' },
+  O: { key: 'O', name: 'Ovest', center: 270, color: '#b4380c' },
 };
 
 const R = 6371;

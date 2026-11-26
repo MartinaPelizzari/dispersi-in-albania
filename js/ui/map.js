@@ -3,7 +3,7 @@ import { CONFIG } from '../config.js';
 import { ZONES, sectorPolygon } from '../zone.js';
 import { cellCenter } from '../logic.js';
 
-export const SEAT_COLORS = { s1: '#c1121f', s2: '#1d6fd1', s3: '#1f8a4c', s4: '#8e44ad' };
+export const SEAT_COLORS = { s1: '#c1121f', s2: '#1d6fd1', s3: '#1a7a42', s4: '#8e44ad' };
 
 function base(container) {
   const map = L.map(container, { scrollWheelZoom: false, attributionControl: true });

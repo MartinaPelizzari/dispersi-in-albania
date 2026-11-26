@@ -27,7 +27,8 @@ Test della logica: `node --test` (su Node 24 non passare la cartella `tests/`).
    - registra il sito con reCAPTCHA v3 per il dominio `<utente>.github.io`, metti la chiave del sito in `recaptchaSiteKey` di `js/config.js` e attiva l'enforcement per AI Logic e Firestore;
    - oppure lascia `recaptchaSiteKey` vuota e non attivare l'enforcement di AI Logic (più semplice, meno protetto).
 7. In Google Cloud Console > API e servizi > Credenziali, limita la chiave API del progetto ai referrer `https://<utente>.github.io/*` (e `http://localhost:8080/*` se vuoi continuare a provare in locale).
-8. Ricontrolla in `js/config.js` le date dei turni (`shifts`), il raggio, il modello AI.
+8. Ricontrolla in `js/config.js` il raggio e il modello AI (`aiModel`: se l'AI risponde "modello non trovato", cambialo).
+9. **Date e orari dei turni.** Le regole Firestore fissano gli 8 orari (`validShifts` in `firestore.rules`), così chi crea un viaggio non può anticipare le rivelazioni. Se cambi `shifts` in `js/config.js`, aggiorna anche le regole: `node tools/rules-times.mjs` stampa la funzione `validShifts` coi valori in millisecondi da incollare al posto di quella esistente, poi ripubblica le regole.
 
 ## Pubblicare su GitHub Pages
 
@@ -49,4 +50,7 @@ Test della logica: `node --test` (su Node 24 non passare la cartella `tests/`).
 - **Proxy.** `js/ai.js` è l'unico punto che sceglie il backend. Per passare a un proxy (per esempio un Cloudflare Worker verso OpenRouter o Claude Haiku) crea `js/ai-proxy.js` con le stesse funzioni `chat` e `generatePlan`, imposta `aiBackend: 'proxy'` in config e abilita la riga corrispondente in `ai.js`.
 - **Geocodifica e percorsi.** Nominatim (OpenStreetMap) e il server demo OSRM sono servizi pubblici "best effort": limite di 1 richiesta al secondo (rispettato dalla coda con cache) e nessuna garanzia di disponibilità. Se OSRM non risponde, i tempi di guida sono stimati (distanza in linea d'aria x 1,4 a 55 km/h) e l'app lo segnala. Per un uso intenso vanno sostituiti con servizi propri.
 - **Privacy.** I piani degli altri sono illeggibili per regola Firestore fino alla rivelazione. Il turno B vede solo una cella di 0,05 gradi (circa 5 km), l'ora arrotondata a 10 minuti, i km arrotondati a 5 e i minuti a 10.
+- **App Check in locale.** Con `recaptchaSiteKey` impostata, da `localhost` App Check rifiuta le richieste: imposta `self.FIREBASE_APPCHECK_DEBUG_TOKEN = true` nella console del browser prima di caricare la pagina, copia il debug token che compare in console e registralo in Firebase console > App Check > Gestisci i token di debug.
+- **Cambio di posto.** Prima dell'estrazione chi ha scelto il nome sbagliato usa "Non sono io, cambia posto" nella sala d'attesa: le regole permettono al titolare di cancellare il proprio posto, il segreto del PIN e la propria iscrizione solo finché l'estrazione non esiste. Dopo l'estrazione il posto è definitivo.
+- **Limiti delle regole.** Un client modificato può scegliersi l'estrazione (le regole controllano solo che sia una permutazione valida, non che sia casuale). Tra amici è accettabile.
 - **Orari.** Turni a +01:00 (Albania, inverno). Il PIN è salvato come hash sha256(codice:posto:PIN) calcolato nel browser.

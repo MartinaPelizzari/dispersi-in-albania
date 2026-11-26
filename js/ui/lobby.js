@@ -34,6 +34,10 @@ export function mount(root, ctx) {
           h('span', { class: 'dot', 'aria-hidden': 'true' }), names[i],
           h('small', null, st.seats[s] ? (s === ctx.seat ? ' (sei tu)' : ' è dentro') : ' non ancora entrato'))))),
       msg, btn,
+      h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
+        if (!confirm('Liberare il tuo posto e tornare alla scelta del nome?')) return;
+        try { await ctx.release(); } catch (e) { msg.textContent = `Non riesco a liberare il posto: ${e.message}`; }
+      } }, 'Non sono io, cambia posto'),
     ];
   }
 
