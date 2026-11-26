@@ -2,7 +2,7 @@
 import { CONFIG } from '../config.js';
 import { shiftDay, shiftPart } from '../logic.js';
 import { ZONES } from '../zone.js';
-import { h, clear, SHIFT_NAMES, hours } from './dom.js';
+import { h, clear, SHIFT_NAMES, hours, fmtDay, icon } from './dom.js';
 import { zoneMap } from './map.js';
 
 export function mount(root, ctx) {
@@ -37,23 +37,35 @@ export function mount(root, ctx) {
     rules.push(`Le tappe devono stare nella tua fetta (settore di 90° attorno a Tirana, fino a ${CONFIG.radiusKm} km). La fascia urbana entro ${CONFIG.urbanKm} km dal centro va bene per tutti.`);
     if (mine.zone === 'O') rules.push('Attenzione: la fetta Ovest è corta, la costa è a circa 35 km da Tirana. Puntate su mare, Durrës e dintorni.');
 
-    view.append(...[
-      h('section', { class: 'card mission', style: `--c:${z.color}` },
-        h('p', { class: 'eyebrow' }, 'La tua missione'),
-        h('h1', null, `Fetta ${z.name}`),
-        h('p', { class: 'lead' }, `${SHIFT_NAMES[mine.shift]}, ${hours(sh)}`),
-        h('p', null, part === 'A' ? 'Partenza da Tirana, mattina, pranzo e primo pomeriggio.' : (handoff ? '' : 'Partenza da Tirana alle 15:00, a meno che il turno prima del tuo non lasci l\'auto altrove.'))),
-      part === 'B' ? h('section', { class: 'card' },
-        h('h2', null, 'Passaggio di consegne'),
-        handoff
-          ? h('p', null, `Il turno prima del tuo finisce intorno alle ${handoff.end} vicino a ${handoff.label}, a circa ${handoff.km} km da Tirana (${handoff.min} minuti di guida). L'area è approssimata, il riquadro rosso sulla mappa.${handoff.late ? ' Attenzione: prevede di finire dopo le 15:00, quindi l\'auto potrebbe arrivare in ritardo.' : ''}`)
-          : h('p', null, 'Il turno prima del tuo non ha ancora salvato il suo piano, quindi per ora non c\'è un passaggio di consegne. Se non cambia nulla, parti da Tirana alle 15:00.')) : null,
-      h('section', { class: 'card' }, h('h2', null, 'Vincoli'), h('ul', null, rules.map((r) => h('li', null, r)))),
-      h('div', { class: 'actions' },
-        h('button', { class: 'btn', type: 'button', onclick: () => ctx.go('/tappe') }, 'Pianifica le tappe'),
-        h('button', { class: 'btn ghost', type: 'button', onclick: () => ctx.go('/chat') }, 'Chiedi all\'AI')),
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+    const pill = (ic, ...kids) => h('span', { class: 'meta-pill' }, icon(ic, { size: 16 }), ...kids);
+    const start = part === 'A' ? 'Partenza da Tirana, mattina, pranzo e primo pomeriggio.' : (handoff ? '' : 'Partenza da Tirana alle 15:00, a meno che il turno prima del tuo non lasci l\'auto altrove.');
+    const missionCard = h('section', { class: 'mission-card', 'data-zone': mine.zone },
+      h('div', { class: 'mission-top' },
+        h('div', { class: 'stack tight' }, h('p', { class: 'eyebrow' }, 'La tua missione'), h('span', { class: 'stamp' }, 'Riservato')),
+        h('span', { class: 'zone-disc', 'aria-hidden': 'true' }, z.key)),
+      h('h1', null, `Fetta ${z.name}`),
+      h('div', { class: 'mission-meta' }, pill('CalendarDays', cap(fmtDay(sh.start))), pill('Clock', h('span', { class: 'mono' }, hours(sh))), h('span', { class: 'meta-pill' }, `Turno ${part}`)),
+      start ? h('p', { class: 'lead small' }, start) : null);
+    const actions = h('div', { class: 'actions' },
+      h('button', { class: 'btn btn--primary', type: 'button', onclick: () => ctx.go('/tappe') }, icon('Route'), 'Pianifica le tappe'),
+      h('button', { class: 'btn btn--secondary', type: 'button', onclick: () => ctx.go('/chat') }, icon('Sparkles'), 'Chiedi all\'AI'));
+    const fact = (b, t) => h('div', { class: 'fact' }, h('b', null, b), h('span', null, t));
+    const handoffCard = part !== 'B' ? null : h('section', { class: 'card stack' },
+      h('div', { class: 'card-head' }, h('span', { class: 'card-icon card-icon--brand' }, icon('Car')), h('h2', null, 'Passaggio di consegne')),
+      handoff
+        ? [h('div', { class: 'facts' }, fact(`${handoff.end}`, 'ora circa'), fact(`${handoff.km} km`, 'da Tirana'), fact(`${handoff.min} min`, 'di guida')),
+          h('p', null, `Il turno prima del tuo finisce intorno alle ${handoff.end} vicino a ${handoff.label}, a circa ${handoff.km} km da Tirana (${handoff.min} minuti di guida). L'area è approssimata, il riquadro rosso sulla mappa.`),
+          handoff.late ? h('p', { class: 'alert alert--warn' }, 'Attenzione: prevede di finire dopo le 15:00, quindi l\'auto potrebbe arrivare in ritardo.') : null]
+        : h('p', { class: 'alert alert--info' }, 'Il turno prima del tuo non ha ancora salvato il suo piano, quindi per ora non c\'è un passaggio di consegne. Se non cambia nulla, parti da Tirana alle 15:00.'));
+    const sw = (cls, text) => h('li', null, h('span', { class: `swatch ${cls}`, 'data-zone': mine.zone }), text);
+    const mapCard = h('section', { class: 'map-card', 'data-zone': mine.zone },
       h('div', { class: 'map', id: 'mapbox', role: 'img', 'aria-label': `Mappa della fetta ${z.name}` }),
-    ].filter(Boolean));
+      h('ul', { class: 'map-legend' }, sw('', `Fetta ${z.name}`), sw('swatch--urban', 'Tirana, fascia urbana'), handoff ? sw('swatch--area', 'Area dell\'auto') : null));
+    const rulesCard = h('section', { class: 'card stack', 'data-zone': mine.zone }, h('h2', null, 'Vincoli'), h('ul', { class: 'rules' }, rules.map((r) => h('li', null, r))));
+    view.append(h('div', { class: 'split' },
+      h('div', { class: 'stack' }, missionCard, actions, handoffCard, rulesCard),
+      h('div', { class: 'split-aside' }, mapCard)));
     map = zoneMap(view.querySelector('#mapbox'), mine.zone, { handoff });
   }
 

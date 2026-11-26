@@ -3,7 +3,7 @@ import { DEMO, PROVA } from './config.js';
 import { store, getSession, setSession, clearSession } from './store.js';
 import { now } from './clock.js';
 import { SEATS, shiftDay, shiftPart } from './logic.js';
-import { h, clear, copyText, fmtDayTime } from './ui/dom.js';
+import { h, clear, copyText, fmtDayTime, icon, rose, toast } from './ui/dom.js';
 import * as join from './ui/join.js';
 import * as lobby from './ui/lobby.js';
 import * as mission from './ui/mission.js';
@@ -12,7 +12,8 @@ import * as chat from './ui/chat.js';
 import * as reveal from './ui/reveal.js';
 
 const views = { '/': join, '/lobby': lobby, '/missione': mission, '/tappe': editor, '/chat': chat, '/rivela': reveal };
-const TABS = [['/missione', 'Missione'], ['/tappe', 'Tappe'], ['/chat', 'Chat AI'], ['/rivela', 'Rivela']];
+const TABS = [['/missione', 'Missione', 'Compass'], ['/tappe', 'Tappe', 'Route'], ['/chat', 'Chat AI', 'Sparkles'], ['/rivela', 'Rivela', 'Eye']];
+const VIEW_NAMES = { '/': 'ingresso', '/lobby': 'lobby', '/missione': 'missione', '/tappe': 'tappe', '/chat': 'chat', '/rivela': 'rivela' };
 
 const top = document.getElementById('top');
 const main = document.getElementById('main');
@@ -50,9 +51,11 @@ let headerKey = '';
 function stopWatch() { unsub?.(); unsub = null; }
 function unmount() { current?.view.destroy?.(); current = null; clear(main); }
 
-function message(title, text, button) {
+function message(title, text, button, ic = 'CircleAlert') {
   unmount();
-  main.append(h('section', { class: 'card stack center' }, h('h1', null, title), text ? h('p', null, text) : null, button || null));
+  main.dataset.view = 'stato';
+  main.append(h('section', { class: 'empty state-screen' },
+    h('span', { class: 'empty-icon' }, icon(ic)), h('h3', null, title), text ? h('p', null, text) : null, button || null));
 }
 
 function start() {
@@ -62,7 +65,7 @@ function start() {
   ctx.state = null;
   if (!s) { ctx.code = ctx.seat = null; route(); chrome(); return; }
   ctx.code = s.code; ctx.seat = s.seat;
-  message('Carico il viaggio...', '');
+  message('Carico il viaggio...', '', null, 'Compass');
   unsub = store.watchTrip(s.code, s.seat, onState);
   chrome();
 }
@@ -71,11 +74,11 @@ function onState(st) {
   if (st.error) {
     const denied = st.error.code === 'permission-denied';
     message('Qualcosa non va', denied ? 'Questo dispositivo non risulta più nel viaggio. Rientra con il codice e il tuo PIN.' : `Non riesco a leggere il viaggio: ${st.error.message}`,
-      h('button', { class: 'btn', type: 'button', onclick: leave }, 'Torna all\'ingresso'));
+      h('button', { class: 'btn btn--primary', type: 'button', onclick: leave }, 'Torna all\'ingresso'));
     return;
   }
   ctx.state = st;
-  if (!st.trip) { message('Viaggio non trovato', 'Il codice non corrisponde a nessun viaggio.', h('button', { class: 'btn', type: 'button', onclick: leave }, 'Torna all\'ingresso')); return; }
+  if (!st.trip) { message('Viaggio non trovato', 'Il codice non corrisponde a nessun viaggio.', h('button', { class: 'btn btn--primary', type: 'button', onclick: leave }, 'Torna all\'ingresso'), 'CircleHelp'); return; }
   if (!current) route(); else current.view.update?.(st);
   chrome();
 }
@@ -100,6 +103,8 @@ function route() {
   if (location.hash !== '#' + path) history.replaceState(null, '', '#' + path);
   if (current?.path === path) { tabs(path); return; }
   unmount();
+  main.dataset.view = VIEW_NAMES[path];
+  main.classList.remove('screen-enter'); void main.offsetWidth; main.classList.add('screen-enter');
   current = { path, view: views[path].mount(main, ctx) };
   tabs(path);
   window.scrollTo(0, 0);
@@ -112,7 +117,7 @@ function tabs(path) {
   tabsEl.hidden = !show;
   document.body.classList.toggle('has-tabs', !!show);
   if (!show) return;
-  tabsEl.append(...TABS.map(([p, label]) => h('a', { href: '#' + p, class: 'tabbtn', 'aria-current': p === path ? 'page' : null }, label)));
+  tabsEl.append(...TABS.map(([p, label, ic]) => h('a', { href: '#' + p, class: 'tabbtn', 'aria-current': p === path ? 'page' : null }, icon(ic, { size: 24 }), h('span', null, label))));
 }
 
 function chrome() {
@@ -121,12 +126,18 @@ function chrome() {
   if (key === headerKey) return;
   headerKey = key;
   clear(top);
-  const bits = [h('a', { class: 'brand', href: '#/' }, 'Dispersi in Albania')];
-  const right = h('div', { class: 'row top-right' });
+  const bits = [h('a', { class: 'brand', href: '#/' }, rose('rose brand-mark'), h('span', null, 'Dispersi in Albania'))];
+  const right = h('div', { class: 'appbar-actions' });
+  if (ctx.code) {
+    right.append(
+      h('button', { class: 'trip-code', type: 'button', title: 'Copia il codice del viaggio', 'aria-label': `Copia il codice del viaggio ${ctx.code}`, onclick: async () => { toast((await copyText(ctx.code)) ? 'Codice copiato' : 'Copialo a mano', { icon: 'Copy' }); } }, icon('Copy', { size: 16 }), h('span', null, ctx.code)),
+      h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': 'Esci dal viaggio', onclick: leave }, icon('LogOut')));
+  }
+  bits.push(right);
   if (DEMO) {
-    right.append(h('span', { class: 'demo' }, 'DEMO'));
+    const bar = h('div', { class: 'demo-bar' }, h('span', { class: 'demo-tag' }, 'Demo'));
     if (PROVA && ctx.code && st?.trip) {
-      right.append(
+      bar.append(
         h('span', { class: 'prova' }, 'Modalità prova: simula gli altri amici'),
         h('label', { for: 'who', class: 'sr' }, 'Sei'),
         h('select', { id: 'who', onchange: async (e) => {
@@ -137,15 +148,10 @@ function chrome() {
           start();
         } }, SEATS.map((s, i) => h('option', { value: s, selected: s === ctx.seat }, `sei: posto ${i + 1} (${st.trip.names[i]})`))));
     }
+    if (new URLSearchParams(location.search).has('now')) bar.append(h('p', { class: 'clockbar' }, `Orologio demo: ${fmtDayTime(now())}`));
+    bits.push(bar);
   }
-  if (ctx.code) {
-    right.append(
-      h('button', { class: 'chip', type: 'button', title: 'Copia il codice del viaggio', onclick: async (e) => { const t = e.currentTarget; const old = t.textContent; t.textContent = (await copyText(ctx.code)) ? 'Copiato' : old; setTimeout(() => { t.textContent = old; }, 1200); } }, ctx.code),
-      h('button', { class: 'chip', type: 'button', onclick: leave }, 'Esci'));
-  }
-  bits.push(right);
   top.append(...bits);
-  if (DEMO && new URLSearchParams(location.search).has('now')) top.append(h('p', { class: 'clockbar' }, `Orologio demo: ${fmtDayTime(now())}`));
 }
 
 window.addEventListener('hashchange', route);

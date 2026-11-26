@@ -1,37 +1,60 @@
 // Chat con l'assistente AI e generazione del piano.
 import { CONFIG } from '../config.js';
 import { chat, generatePlan, explainAiError } from '../ai.js';
-import { classify } from '../zone.js';
-import { h, clear, levelBadge } from './dom.js';
+import { classify, ZONES } from '../zone.js';
+import { h, clear, levelBadge, icon } from './dom.js';
 import { PROPOSAL_KEY } from './editor.js';
 
 export function mount(root, ctx) {
   const key = `dispersi:chat:${ctx.code}:${ctx.seat}`;
+  const zone = ctx.state.mine.zone;
+  const zname = ZONES[zone].name;
   let history = [];
   try { history = JSON.parse(localStorage.getItem(key)) || []; } catch { history = []; }
   const save = () => { try { localStorage.setItem(key, JSON.stringify(history.slice(-60))); } catch { /* niente */ } };
 
   const log = h('div', { class: 'log', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversazione con l\'assistente' });
-  const counter = h('p', { class: 'note counter' });
+  const meter = h('div', { class: 'ai-meter', role: 'status', 'data-level': 'ok' });
+  const outNote = h('p', { class: 'alert alert--info', hidden: true }, 'Hai finito i messaggi AI per questo viaggio.');
   const proposalBox = h('div', { class: 'stack' });
-  const input = h('textarea', { id: 'msg', rows: 2, placeholder: 'Chiedi qualcosa sulla tua fetta...' });
-  const sendBtn = h('button', { class: 'btn', type: 'submit' }, 'Invia');
-  const planBtn = h('button', { class: 'btn ghost', type: 'button', onclick: makePlan }, 'Genera il mio piano');
+  const input = h('textarea', { id: 'msg', rows: 1, placeholder: 'Chiedi qualcosa sulla tua fetta...' });
+  const sendBtn = h('button', { class: 'btn btn--primary btn--icon', type: 'submit', 'aria-label': 'Invia' }, icon('ArrowUp'));
+  const planBtn = h('button', { class: 'btn btn--secondary btn--block', type: 'button', onclick: makePlan });
   let used = 0;
   let busy = false;
+  let typing = false;
+  let planning = false;
   let dead = false;
 
   const bubble = (m) => h('div', { class: `bubble ${m.role}` }, h('span', { class: 'sr' }, m.role === 'user' ? 'Tu: ' : 'Assistente: '), m.text);
   function paintLog() {
     clear(log);
-    if (!history.length) log.append(h('p', { class: 'note' }, 'Fai una domanda sulla tua fetta, oppure scegli un suggerimento qui sotto.'));
+    if (!history.length && !typing) {
+      log.append(h('div', { class: 'empty', 'data-zone': zone },
+        h('span', { class: 'empty-icon' }, icon('Sparkles')),
+        h('h3', null, `Chiedi qualcosa sulla fetta ${zname}`),
+        h('p', null, 'Fai una domanda sulla tua fetta, oppure scegli un suggerimento qui sotto.')));
+    }
     history.forEach((m) => log.append(bubble(m)));
+    if (typing) log.append(h('div', { class: 'bubble ai typing', 'aria-label': 'L\'assistente sta scrivendo' }, h('span'), h('span'), h('span')));
     log.scrollTop = log.scrollHeight;
   }
   function paintCounter() {
-    counter.textContent = `Messaggi usati: ${used} su ${CONFIG.aiMsgLimit}`;
+    const p = Math.min(1, used / CONFIG.aiMsgLimit);
     const over = used >= CONFIG.aiMsgLimit;
+    meter.dataset.level = over ? 'out' : p >= 0.75 ? 'low' : 'ok';
+    clear(meter);
+    meter.append(
+      h('span', { class: 'ai-meter-label' }, 'Messaggi AI'),
+      h('span', { class: 'ai-meter-count' }, h('b', null, used), ` su ${CONFIG.aiMsgLimit}`),
+      h('span', { class: 'ai-meter-bar', 'aria-hidden': 'true' }, h('span', { style: `--p:${p}` })));
+    outNote.hidden = !over;
+    input.disabled = over;
     sendBtn.disabled = busy || over; planBtn.disabled = busy || over;
+    clear(planBtn);
+    planBtn.classList.toggle('is-loading', planning);
+    planBtn.append(planning ? icon('LoaderCircle') : icon('WandSparkles'), planning ? 'Preparo il piano...' : 'Genera il mio piano');
+    if (planning) planBtn.querySelector('svg')?.classList.add('spin');
   }
 
   const setBusy = (b) => { busy = b; paintCounter(); };
@@ -56,56 +79,68 @@ export function mount(root, ctx) {
       await spend();
       say('user', text);
       pushed = true;
+      typing = true; paintLog();
       const reply = await chat(history, await ctx.aiContext());
+      typing = false;
       if (!dead) say('ai', reply);
     } catch (e) {
+      typing = false;
       if (pushed && history.at(-1)?.role === 'user') { history.pop(); save(); if (!dead) { paintLog(); input.value ||= text; } } // il messaggio senza risposta non resta in cronologia
-      if (!dead) { log.append(h('div', { class: 'bubble err', role: 'alert' }, explainAiError(e))); log.scrollTop = log.scrollHeight; }
+      if (!dead) { paintLog(); log.append(h('div', { class: 'bubble err', role: 'alert' }, explainAiError(e))); log.scrollTop = log.scrollHeight; }
     }
     if (!dead) setBusy(false);
   }
 
+  const stopRow = (s, c, n) => h('li', { class: 'tl-item' },
+    h('span', { class: 'tl-time' }, s.time || ''),
+    h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
+    h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, s.name), levelBadge(c)), s.note ? h('p', { class: 'tl-note' }, s.note) : null));
+
   async function makePlan() {
     if (busy) return;
+    planning = true;
     setBusy(true);
     clear(proposalBox);
-    proposalBox.append(h('p', { class: 'note' }, 'L\'AI sta preparando il piano...'));
     try {
       await spend();
       const plan = await generatePlan(await ctx.aiContext());
       if (dead) return;
       const stops = plan.stops.filter((s) => s && s.name && Number.isFinite(s.lat) && Number.isFinite(s.lng));
-      const checked = stops.map((s) => ({ s, c: classify(s, ctx.state.mine.zone) }));
+      const checked = stops.map((s) => ({ s, c: classify(s, zone) }));
       clear(proposalBox);
-      if (!checked.length) { proposalBox.append(h('p', { class: 'msg' }, 'L\'AI non ha proposto tappe valide. Riprova o chiedile consigli a voce.')); }
-      else proposalBox.append(h('section', { class: 'card stack' },
+      if (!checked.length) { proposalBox.append(h('p', { class: 'alert', role: 'alert' }, 'L\'AI non ha proposto tappe valide. Riprova o chiedile consigli a voce.')); }
+      else proposalBox.append(h('section', { class: 'card stack proposal', 'data-zone': zone },
         h('h2', null, 'Proposta di piano'),
         plan.summary ? h('p', null, plan.summary) : null,
-        h('ol', { class: 'stops' }, checked.map(({ s, c }) => h('li', { class: 'stop' },
-          h('div', { class: 'stack tight' }, h('div', { class: 'row between' }, h('strong', null, `${s.time || ''} ${s.name}`), levelBadge(c)), s.note ? h('small', null, s.note) : null)))),
-        checked.some((x) => !x.c.ok) ? h('p', { class: 'note' }, 'Le tappe fuori fetta non verranno inserite.') : null,
-        h('button', { class: 'btn', type: 'button', onclick: () => {
+        h('ol', { class: 'timeline' }, checked.map(({ s, c }, n) => stopRow(s, c, n))),
+        checked.some((x) => !x.c.ok) ? h('p', { class: 'hint' }, 'Le tappe fuori fetta non verranno inserite.') : null,
+        h('button', { class: 'btn btn--primary btn--block', type: 'button', onclick: () => {
           try { sessionStorage.setItem(PROPOSAL_KEY, JSON.stringify(stops)); } catch { /* niente */ }
           ctx.go('/tappe');
-        } }, 'Inserisci nell\'editor')));
+        } }, 'Usa questo piano')));
     } catch (e) {
       clear(proposalBox);
-      proposalBox.append(h('p', { class: 'msg', role: 'alert' }, explainAiError(e)));
+      proposalBox.append(h('p', { class: 'alert', role: 'alert' }, explainAiError(e)));
     }
+    planning = false;
     if (!dead) setBusy(false);
   }
 
   const chips = ['Cosa posso fare nella mia fetta?', 'Dove si mangia bene?', 'Quanto ci mette in auto?'].map((t) =>
     h('button', { class: 'chip', type: 'button', onclick: () => send(t) }, t));
 
-  root.append(h('div', { class: 'stack' },
-    h('section', { class: 'card' }, h('h1', null, 'Assistente AI'), h('p', { class: 'note' }, 'Conosce la tua fetta, il tuo turno e i vincoli. Non vede i piani degli altri.'), counter),
-    log,
-    h('div', { class: 'chips' }, chips),
-    h('form', { class: 'card stack', onsubmit: (e) => { e.preventDefault(); const t = input.value; input.value = ''; send(t); } },
-      h('div', { class: 'field' }, h('label', { for: 'msg' }, 'Il tuo messaggio'), input),
-      h('div', { class: 'row' }, sendBtn, planBtn)),
-    proposalBox));
+  const form = h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); const t = input.value; input.value = ''; send(t); } },
+    h('label', { class: 'sr', for: 'msg' }, 'Il tuo messaggio'), input, sendBtn);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+
+  root.append(h('div', { class: 'chat', 'data-zone': zone },
+    h('div', { class: 'chat-head' },
+      h('div', { class: 'stack tight' }, h('h1', null, 'Assistente AI'), h('p', { class: 'secret-note' }, 'Conosce solo la tua fetta e il tuo turno')),
+      meter),
+    planBtn,
+    log, proposalBox, outNote,
+    h('div', { class: 'chips chips--scroll' }, chips),
+    form));
 
   paintLog();
   paintCounter();

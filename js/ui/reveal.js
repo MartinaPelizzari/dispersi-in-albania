@@ -3,8 +3,8 @@
 import { now } from '../clock.js';
 import { SEATS } from '../logic.js';
 import { ZONES } from '../zone.js';
-import { h, clear, SHIFT_NAMES, hours, levelBadge } from './dom.js';
-import { routesMap, SEAT_COLORS } from './map.js';
+import { h, clear, SHIFT_NAMES, hours, levelBadge, icon, avatar, zoneTag } from './dom.js';
+import { routesMap } from './map.js';
 
 export function mount(root, ctx) {
   const view = h('div', { class: 'stack' });
@@ -15,7 +15,7 @@ export function mount(root, ctx) {
   let mapKey = '';
   let timer;
   let votesKey = '';
-  const mapEl = h('div', { class: 'map tall', role: 'img', 'aria-label': 'Mappa degli itinerari' }); // resta lo stesso nodo tra i render
+  const mapEl = h('div', { class: 'map map--tall', role: 'img', 'aria-label': 'Mappa degli itinerari' }); // resta lo stesso nodo tra i render
 
   // Legge la carta (e il piano) di un posto: se non è rivelato la lettura è negata e resta "segreto"
   async function load(s) {
@@ -54,31 +54,42 @@ export function mount(root, ctx) {
       const sh = a ? st.trip.shifts[a.shift] : null;
       const p = a ? x.plan : null;
       const stops = p?.plan?.stops || [];
-      if (stops.length) items.push({ label: `${st.trip.names[i]}: ${SHIFT_NAMES[a.shift]}`, color: SEAT_COLORS[s], stops });
-      cards.push(h('section', { class: 'card person', style: `--c:${SEAT_COLORS[s]}` },
-        h('div', { class: 'row between' },
-          h('h2', null, st.trip.names[i], s === ctx.seat ? ' (tu)' : ''),
-          a ? h('span', { class: 'zonetag', style: `background:${ZONES[a.zone].color}` }, ZONES[a.zone].name) : null),
-        a ? h('p', { class: 'note' }, `${SHIFT_NAMES[a.shift]}, ${hours(sh)}`) : null,
-        !a ? h('p', { class: 'secret' }, '🤫 Segreto.')
-          : !p ? h('p', { class: 'note' }, 'Carico...')
-          : p.secret ? h('p', { class: 'secret' }, '🤫 Piano segreto.')
-          : !stops.length ? h('p', { class: 'note' }, 'Nessuna tappa inserita.')
-          : h('ol', { class: 'stops' }, stops.map((y, n) => h('li', { class: 'stop' },
-              h('span', { class: 'num', style: `background:${SEAT_COLORS[s]}` }, n + 1),
-              h('div', { class: 'stack tight' }, h('div', { class: 'row between' }, h('strong', null, `${y.time} ${y.name}`), levelBadge(y.check)), y.note ? h('small', null, y.note) : null))))));
+      if (stops.length) items.push({ label: `${st.trip.names[i]}: ${SHIFT_NAMES[a.shift]}`, zone: a.zone, stops });
+      const head = h('div', { class: 'person-card-head' }, avatar(st.trip.names[i]), h('h2', null, st.trip.names[i], s === ctx.seat ? ' (tu)' : ''));
+      if (!a) {
+        cards.push(h('section', { class: 'person-card is-sealed' }, head,
+          h('div', null, h('span', { class: 'stamp' }, 'Segreto')),
+          h('p', { class: 'hint' }, 'Si apre quando inizia il suo turno')));
+        continue;
+      }
+      head.append(zoneTag(a.zone));
+      cards.push(h('section', { class: 'person-card is-open', 'data-zone': a.zone },
+        head,
+        h('p', { class: 'eyebrow' }, `${SHIFT_NAMES[a.shift]}, ${hours(sh)}`),
+        !p ? h('p', { class: 'hint' }, 'Carico...')
+          : p.secret ? h('p', { class: 'hint' }, 'Piano ancora segreto.')
+          : !stops.length ? h('p', { class: 'hint' }, 'Nessuna tappa inserita.')
+          : h('ol', { class: 'timeline' }, stops.map((y, n) => h('li', { class: 'tl-item' },
+              h('span', { class: 'tl-time' }, y.time),
+              h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
+              h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.note ? h('p', { class: 'tl-note' }, y.note) : null))))));
     }
     const all = open === 4;
+    const voters = SEATS.map((v) => avatar(st.trip.names[SEATS.indexOf(v)], votes.includes(v) ? 'is-voted' : ''));
+    const voteCard = all ? null : h('section', { class: 'card vote' },
+      h('div', { class: 'vote-avatars' }, voters),
+      h('p', { class: 'note', role: 'status' }, `${votes.length} su 4 hanno votato${votes.length ? ` (${votes.map((v) => st.trip.names[SEATS.indexOf(v)]).join(', ')})` : ''}`),
+      h('button', { class: 'btn btn--primary btn--lg btn--block', type: 'button', disabled: iVoted, onclick: async (e) => { e.currentTarget.disabled = true; try { await ctx.store.vote(ctx.code, ctx.seat); } catch (err) { e.currentTarget.disabled = false; } } },
+        icon(iVoted ? 'Check' : 'Eye'), iVoted ? 'Hai votato' : 'Rivela tutto'));
+    const mapCard = items.length ? h('section', { class: 'map-card' }, mapEl,
+      h('ul', { class: 'map-legend' }, items.map((it) => h('li', null, h('span', { class: 'swatch', 'data-zone': it.zone }), it.label)))) : null;
     view.append(...[
-      h('section', { class: 'card' },
+      h('header', { class: 'page-head' },
         h('h1', null, all ? 'Il viaggio, tutto insieme' : 'Rivelazione'),
-        h('p', null, all ? 'Ecco gli itinerari di tutti.' : 'Fetta, turno e piano degli altri si aprono quando inizia il turno di chi li ha. Oppure, quando lo decidete tutti e 4, "rivela tutto".'),
-        all ? null : h('div', { class: 'stack' },
-          h('button', { class: 'btn', type: 'button', disabled: iVoted, onclick: async (e) => { e.target.disabled = true; try { await ctx.store.vote(ctx.code, ctx.seat); } catch (err) { e.target.disabled = false; } } }, iVoted ? 'Hai votato' : 'Rivela tutto'),
-          h('p', { class: 'note', role: 'status' }, `Voti: ${votes.length} su 4${votes.length ? ` (${votes.map((v) => st.trip.names[SEATS.indexOf(v)]).join(', ')})` : ''}.`))),
-      items.length ? mapEl : null,
-      items.length ? h('ul', { class: 'legend' }, items.map((it) => h('li', null, h('span', { class: 'sw', style: `background:${it.color}` }), it.label))) : null,
-      ...cards].filter(Boolean));
+        h('p', { class: 'hint' }, all ? 'Ecco gli itinerari di tutti.' : 'Fetta, turno e piano degli altri si aprono quando inizia il turno di chi li ha. Oppure, quando lo decidete tutti e 4, "rivela tutto".')),
+      all ? mapCard : voteCard,
+      h('div', { class: 'people' }, cards),
+      all ? null : mapCard].filter(Boolean));
     // la mappa si ridisegna solo se cambiano gli itinerari visibili
     const key = JSON.stringify(items.map((i) => [i.label, i.stops.map((y) => [y.lat, y.lng, y.time])]));
     if (!items.length) { map?.remove(); map = null; mapKey = ''; }
