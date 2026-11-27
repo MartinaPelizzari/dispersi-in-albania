@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t">
+  <title id="t">Dispersi in Albania: Timbro DA</title>
+  <style>
+    svg{--ink:#15171E;--paper:#F5F2EC;--brand:#C8102E;--zn:#4338CA;--ze:#B45309;--zs:#047857;--zo:#0369A1}
+    @media (prefers-color-scheme:dark){svg{--ink:#ECEEF2;--paper:#0D1015;--brand:#FF6B78;--zn:#8E9BFF;--ze:#F2A24A;--zs:#45C79A;--zo:#9BDCFF}}
+    .fi{fill:var(--ink)}.si{stroke:var(--ink)}.fp{fill:var(--paper)}.sp{stroke:var(--paper)}.fb{fill:var(--brand)}.sb{stroke:var(--brand)}.fn{fill:var(--zn)}.sn{stroke:var(--zn)}.fe{fill:var(--ze)}.se{stroke:var(--ze)}.fs{fill:var(--zs)}.ss{stroke:var(--zs)}.fo{fill:var(--zo)}.so{stroke:var(--zo)}
+  </style>
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g>
+</svg>

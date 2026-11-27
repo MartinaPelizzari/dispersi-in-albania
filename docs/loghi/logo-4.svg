@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t">
+  <title id="t">Dispersi in Albania: Tornante A</title>
+  <style>
+    svg{--ink:#15171E;--paper:#F5F2EC;--brand:#C8102E;--zn:#4338CA;--ze:#B45309;--zs:#047857;--zo:#0369A1}
+    @media (prefers-color-scheme:dark){svg{--ink:#ECEEF2;--paper:#0D1015;--brand:#FF6B78;--zn:#8E9BFF;--ze:#F2A24A;--zs:#45C79A;--zo:#9BDCFF}}
+    .fi{fill:var(--ink)}.si{stroke:var(--ink)}.fp{fill:var(--paper)}.sp{stroke:var(--paper)}.fb{fill:var(--brand)}.sb{stroke:var(--brand)}.fn{fill:var(--zn)}.sn{stroke:var(--zn)}.fe{fill:var(--ze)}.se{stroke:var(--ze)}.fs{fill:var(--zs)}.ss{stroke:var(--zs)}.fo{fill:var(--zo)}.so{stroke:var(--zo)}
+  </style>
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/>
+</svg>

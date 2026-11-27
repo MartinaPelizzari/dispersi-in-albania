@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t">
+  <title id="t">Dispersi in Albania: Quattro scie</title>
+  <style>
+    svg{--ink:#15171E;--paper:#F5F2EC;--brand:#C8102E;--zn:#4338CA;--ze:#B45309;--zs:#047857;--zo:#0369A1}
+    @media (prefers-color-scheme:dark){svg{--ink:#ECEEF2;--paper:#0D1015;--brand:#FF6B78;--zn:#8E9BFF;--ze:#F2A24A;--zs:#45C79A;--zo:#9BDCFF}}
+    .fi{fill:var(--ink)}.si{stroke:var(--ink)}.fp{fill:var(--paper)}.sp{stroke:var(--paper)}.fb{fill:var(--brand)}.sb{stroke:var(--brand)}.fn{fill:var(--zn)}.sn{stroke:var(--zn)}.fe{fill:var(--ze)}.se{stroke:var(--ze)}.fs{fill:var(--zs)}.ss{stroke:var(--zs)}.fo{fill:var(--zo)}.so{stroke:var(--zo)}
+  </style>
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/>
+</svg>

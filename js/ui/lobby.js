@@ -1,7 +1,7 @@
 // Sala d'attesa, estrazione e animazione di sorteggio (carte che si girano).
 import { SEATS } from '../logic.js';
 import { ZONES } from '../zone.js';
-import { h, clear, icon, rose, avatar } from './dom.js';
+import { h, clear, icon, logo, avatar } from './dom.js';
 
 const seenKey = (code, seat) => `dispersi:seen-draw:${code}:${seat}`;
 const seen = (code, seat) => { try { return localStorage.getItem(seenKey(code, seat)) === '1'; } catch { return false; } };
@@ -50,7 +50,7 @@ export function mount(root, ctx) {
     clear(view);
     animating = true;
     const z = ZONES[mine.zone];
-    const back = () => h('div', { class: 'face face--back', 'aria-hidden': 'true' }, rose('rose'), h('span', { class: 'face-brand' }, 'Dispersi'));
+    const back = () => h('div', { class: 'face face--back', 'aria-hidden': 'true' }, logo('eagle'), h('span', { class: 'face-brand' }, 'Dispersi'));
     const mineCard = h('div', { class: 'draw-card is-mine', role: 'listitem', style: '--i:0', 'data-zone': mine.zone },
       h('div', { class: 'draw-card-inner' },
         back(),

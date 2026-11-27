@@ -1,7 +1,7 @@
 // Ingresso: il viaggio è uno solo, con 4 persone fisse. "Chi sei?", poi PIN (nuovo, ripetuto, oppure quello già scelto).
 import { CONFIG, DEMO } from '../config.js';
 import { SEATS } from '../logic.js';
-import { h, clear, icon, rose, avatar } from './dom.js';
+import { h, clear, icon, logo, avatar } from './dom.js';
 
 export function mount(root, ctx) {
   const view = h('div', { class: 'stack' });
@@ -11,7 +11,7 @@ export function mount(root, ctx) {
   let chosen = null;
 
   const hero = h('section', { class: 'hero' },
-    rose('rose'),
+    logo('eagle'),
     h('h1', null, 'Dispersi in Albania'),
     h('p', null, 'Quattro amici, un\'auto, due giorni a Tirana. Ognuno pesca una fetta e prepara in segreto la sua avventura: il turno lo decide l\'app e gli altri scoprono i piani solo quando tocca a te.'),
     h('div', { class: 'mission-meta' }, h('span', { class: 'meta-pill' }, icon('CalendarDays', { size: 16 }), '5-6 dicembre 2026, Tirana')));

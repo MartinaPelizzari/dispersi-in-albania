@@ -146,10 +146,10 @@
 [data-zone="S"], .z-S { --z: var(--zS); --z-soft: var(--zS-soft); --z-ink: var(--zS-ink); }
 [data-zone="O"], .z-O { --z: var(--zO); --z-soft: var(--zO-soft); --z-ink: var(--zO-ink); }
 
-/* Rosa delle fette */
-.rose-n { fill: var(--zN); } .rose-e { fill: var(--zE); }
-.rose-s { fill: var(--zS); } .rose-o { fill: var(--zO); }
-.rose-center { fill: var(--brand); stroke: var(--surface); stroke-width: 4; }
+/* Logo: aquila in volo (un solo colore, --eagle) */
+.eagle { fill: var(--eagle, var(--brand)); stroke: var(--eagle, var(--brand)); stroke-width: 0; }
+.eagle path[fill="none"] { fill: none; stroke-width: 5.5; }
+.hero, .face--back { --eagle: #FF6B78; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -646,14 +646,13 @@ body:not(.has-tabs) .toast-region { bottom: calc(var(--safe-b) + var(--s-4)); }
 .hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: .08; -webkit-mask: var(--topo) 0 0/160px repeat; mask: var(--topo) 0 0/160px repeat; }
 .hero h1 { color: inherit; font: 800 var(--fs-display)/1 var(--font-display); letter-spacing: -.02em; }
 .hero p { color: inherit; opacity: .82; max-width: 40ch; }
-.hero .rose { width: 88px; height: 88px; }
-.hero .rose-center { stroke: var(--night); }
+.hero .eagle { width: 88px; height: 88px; }
 .hero .meta-pill { background: rgb(255 255 255 / .1); }
 .entry { display: grid; gap: var(--s-4); }
 @media (min-width: 1024px) {
   .entry { grid-template-columns: 1.1fr 1fr; gap: var(--s-12); align-items: center; min-height: calc(100dvh - var(--appbar-h) - var(--s-16)); }
   .hero { min-height: 100%; align-content: end; padding: var(--s-12); }
-  .hero .rose { width: 160px; height: 160px; }
+  .hero .eagle { width: 160px; height: 160px; }
   .entry-form { max-width: 440px; width: 100%; justify-self: center; }
 }
 .avatar {
@@ -700,8 +699,7 @@ body:not(.has-tabs) .toast-region { bottom: calc(var(--safe-b) + var(--s-4)); }
 .face--back { background: var(--night); color: var(--on-night); box-shadow: var(--sh-2), inset 0 0 0 1px rgb(255 255 255 / .08); }
 .face--back::before { content: ""; position: absolute; inset: 10px; border: 1px solid rgb(255 255 255 / .14); border-radius: calc(var(--r-lg) - 6px); }
 .face--back::after { content: ""; position: absolute; inset: 0; background: currentColor; opacity: .07; -webkit-mask: var(--topo) 0 0/120px repeat; mask: var(--topo) 0 0/120px repeat; }
-.face--back .rose { width: 56%; max-width: 96px; height: auto; position: relative; z-index: 1; }
-.face--back .rose-center { stroke: var(--night); }
+.face--back .eagle { width: 56%; max-width: 96px; height: auto; position: relative; z-index: 1; }
 .face-brand { position: relative; z-index: 1; font: 700 var(--fs-xs)/1 var(--font-mono); letter-spacing: .2em; text-transform: uppercase; opacity: .7; }
 
 .face--front {

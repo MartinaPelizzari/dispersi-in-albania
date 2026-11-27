@@ -3,7 +3,7 @@ import { CONFIG, DEMO, PROVA } from './config.js';
 import { store, getSession, setSession, clearSession } from './store.js';
 import { now } from './clock.js';
 import { SEATS, shiftDay, shiftPart } from './logic.js';
-import { h, clear, fmtDayTime, icon, rose } from './ui/dom.js';
+import { h, clear, fmtDayTime, icon, logo } from './ui/dom.js';
 import { buildSchedule } from './schedule.js';
 import * as join from './ui/join.js';
 import * as lobby from './ui/lobby.js';
@@ -137,7 +137,7 @@ function chrome() {
   if (key === headerKey) return;
   headerKey = key;
   clear(top);
-  const bits = [h('a', { class: 'brand', href: '#/' }, rose('rose brand-mark'), h('span', null, 'Dispersi in Albania'))];
+  const bits = [h('a', { class: 'brand', href: '#/' }, logo('eagle brand-mark'), h('span', null, 'Dispersi in Albania'))];
   const right = h('div', { class: 'appbar-actions' });
   if (ctx.code) {
     right.append(

@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loghi a confronto</title>
+<link rel="icon" href="logo-1.svg" type="image/svg+xml" id="favicon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+:root {
+  --font-display: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --page-bg: #EEE9E0; --page-ink: #15171E; --page-ink-2: #4B5060; --page-line: #E2DBCF;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page-bg); color: var(--page-ink); font: 400 1rem/1.5 var(--font-body); }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 32px 16px 64px; }
+h1 { font: 800 clamp(1.75rem, 1.45rem + 1.4vw, 2.25rem)/1.1 var(--font-display); letter-spacing: -.02em; margin: 0 0 8px; }
+.lead { color: var(--page-ink-2); max-width: 62ch; margin: 0 0 8px; }
+.toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 32px; padding: 0; list-style: none; }
+.toc a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px; background: #fff; color: inherit; text-decoration: none; font-weight: 600; border: 1px solid var(--page-line); }
+.toc svg { --ink:#15171E; --paper:#FFFFFF; --brand:#C8102E; --zn:#4338CA; --ze:#B45309; --zs:#047857; --zo:#0369A1; }
+.card { background: #fff; border: 1px solid var(--page-line); border-radius: 20px; padding: 20px; margin-bottom: 24px; scroll-margin-top: 16px; }
+.card-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.num { margin: 0; font: 700 .875rem/1.6 var(--font-mono); color: #C8102E; letter-spacing: .08em; }
+.card-head h2 { margin: 0; font: 800 1.25rem/1.2 var(--font-display); letter-spacing: -.01em; }
+.idea { margin: 4px 0 0; color: var(--page-ink-2); }
+.file { margin-left: auto; font: 500 .75rem/1 var(--font-mono); color: var(--page-ink-2); white-space: nowrap; padding-top: 6px; }
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 860px) { .themes { grid-template-columns: 1fr; } .file { display: none; } }
+
+/* Pannelli: token di DESIGN.md */
+.t-light { --bg:#F5F2EC; --surface:#FFFFFF; --line:#E2DBCF; --line-strong:#8C8272; --ink:#15171E; --ink-3:#646978; --paper:#F5F2EC; --brand:#C8102E; --zn:#4338CA; --ze:#B45309; --zs:#047857; --zo:#0369A1; --tab:#DFE1E5; --tab-on:#FFFFFF; }
+.t-dark  { --bg:#0D1015; --surface:#151A21; --line:#29313C; --line-strong:#66727F; --ink:#ECEEF2; --ink-3:#8A93A0; --paper:#0D1015; --brand:#FF6B78; --zn:#8E9BFF; --ze:#F2A24A; --zs:#45C79A; --zo:#9BDCFF; --tab:#202124; --tab-on:#35363A; }
+.panel { background: var(--bg); color: var(--ink); border-radius: 14px; padding: 16px; border: 1px solid var(--line); min-width: 0; }
+.panel-label { margin: 0 0 8px; font: 700 .75rem/1 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.sizes { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 20px; }
+.sizes figure { margin: 0; display: grid; justify-items: center; gap: 6px; }
+figcaption { font: 500 .75rem/1 var(--font-mono); color: var(--ink-3); }
+.tab { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 8px 8px 0 0; background: var(--tab-on); box-shadow: 0 6px 0 var(--tab); font: 400 12px/1 system-ui, sans-serif; color: var(--ink); }
+.mark { display: block; flex: none; }
+.fi{fill:var(--ink)}.si{stroke:var(--ink)}.fp{fill:var(--paper)}.sp{stroke:var(--paper)}
+.fb{fill:var(--brand)}.sb{stroke:var(--brand)}
+.fn{fill:var(--zn)}.sn{stroke:var(--zn)}.fe{fill:var(--ze)}.se{stroke:var(--ze)}
+.fs{fill:var(--zs)}.ss{stroke:var(--zs)}.fo{fill:var(--zo)}.so{stroke:var(--zo)}
+
+/* App bar come in DESIGN.md 4.2 */
+.appbar { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 0 12px; min-height: 56px; border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent); border: 1px solid var(--line); }
+.brand { display: inline-flex; align-items: center; gap: 8px; margin-right: auto; min-width: 0;
+  font: 800 1.0625rem/1 var(--font-display); letter-spacing: -.01em; color: var(--ink); white-space: nowrap; }
+.brand > span { overflow: hidden; text-overflow: ellipsis; }
+.appbar-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.trip-code { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1.5px dashed var(--line-strong);
+  border-radius: 10px; background: var(--surface); color: var(--ink); font: 700 .875rem/1 var(--font-mono); letter-spacing: .08em; }
+.trip-code svg { color: var(--ink-3); }
+.icon-btn { display: inline-grid; place-items: center; width: 44px; height: 44px; color: var(--ink); }
+@media (max-width: 420px) { .trip-code { display: none; } }
+.lockup { display: flex; align-items: center; gap: 14px; margin-top: 16px; font: 800 1.75rem/.95 var(--font-display); letter-spacing: -.025em; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Cinque loghi per Dispersi in Albania</h1>
+  <p class="lead">Ogni proposta è vista a 120, 48 e 32 px, nella scheda del browser a 16 px, nell'intestazione dell'app e accanto al nome in Bricolage Grotesque, su fondo chiaro e scuro. Colori e font vengono da DESIGN.md.</p>
+  <ul class="toc"><li><a href="#logo-1"><svg class="mark " viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg>Bussola matta</a></li><li><a href="#logo-2"><svg class="mark " viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg>Quattro scie</a></li><li><a href="#logo-3"><svg class="mark " viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg>Aquila in volo</a></li><li><a href="#logo-4"><svg class="mark " viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg>Tornante A</a></li><li><a href="#logo-5"><svg class="mark " viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg>Timbro DA</a></li></ul>
+  
+  <section class="card" id="logo-1" aria-labelledby="h1">
+    <header class="card-head">
+      <p class="num">01</p>
+      <div>
+        <h2 id="h1">Bussola matta</h2>
+        <p class="idea">L'ago esce dalla bussola e scappa: la direzione non la scegli, la peschi.</p>
+      </div>
+      <a class="file" href="logo-1.svg">logo-1.svg</a>
+    </header>
+    <div class="themes">
+      <div class="panel t-light">
+        <p class="panel-label">Chiaro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema chiaro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+      <div class="panel t-dark">
+        <p class="panel-label">Scuro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema scuro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+    </div>
+  </section>
+  <section class="card" id="logo-2" aria-labelledby="h2">
+    <header class="card-head">
+      <p class="num">02</p>
+      <div>
+        <h2 id="h2">Quattro scie</h2>
+        <p class="idea">Da Tirana partono quattro strade che si allontanano, una per fetta e per amico.</p>
+      </div>
+      <a class="file" href="logo-2.svg">logo-2.svg</a>
+    </header>
+    <div class="themes">
+      <div class="panel t-light">
+        <p class="panel-label">Chiaro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema chiaro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+      <div class="panel t-dark">
+        <p class="panel-label">Scuro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema scuro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <g fill="none" stroke-width="5.5" stroke-linecap="round">
+    <path class="sn" d="M32 23C32 17 38 15 37 9"/>
+    <path class="se" d="M41 32C47 32 49 38 55 37"/>
+    <path class="ss" d="M32 41C32 47 26 49 27 55"/>
+    <path class="so" d="M23 32C17 32 15 26 9 27"/>
+  </g>
+  <circle cx="37" cy="8" r="4.8" class="fn"/>
+  <circle cx="56" cy="37" r="4.8" class="fe"/>
+  <circle cx="27" cy="56" r="4.8" class="fs"/>
+  <circle cx="8" cy="27" r="4.8" class="fo"/>
+  <circle cx="32" cy="32" r="6.5" class="fb"/></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+    </div>
+  </section>
+  <section class="card" id="logo-3" aria-labelledby="h3">
+    <header class="card-head">
+      <p class="num">03</p>
+      <div>
+        <h2 id="h3">Aquila in volo</h2>
+        <p class="idea">L'aquila a due teste semplificata in poche forme: guarda in due direzioni, come chi si separa.</p>
+      </div>
+      <a class="file" href="logo-3.svg">logo-3.svg</a>
+    </header>
+    <div class="themes">
+      <div class="panel t-light">
+        <p class="panel-label">Chiaro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema chiaro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+      <div class="panel t-dark">
+        <p class="panel-label">Scuro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema scuro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <path class="fb" d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/>
+  <g fill="none" class="sb" stroke-width="5.5" stroke-linecap="round">
+    <path d="M30 34 21 18M34 34 43 18"/>
+  </g>
+  <circle cx="20" cy="14" r="6" class="fb"/>
+  <circle cx="44" cy="14" r="6" class="fb"/>
+  <path class="fb" d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/>
+  <path class="fb" d="M32 37 39 57 32 52 25 57Z"/>
+  </g></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+    </div>
+  </section>
+  <section class="card" id="logo-4" aria-labelledby="h4">
+    <header class="card-head">
+      <p class="num">04</p>
+      <div>
+        <h2 id="h4">Tornante A</h2>
+        <p class="idea">Una strada di montagna che sale, gira e scende disegnando la A di Albania.</p>
+      </div>
+      <a class="file" href="logo-4.svg">logo-4.svg</a>
+    </header>
+    <div class="themes">
+      <div class="panel t-light">
+        <p class="panel-label">Chiaro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema chiaro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+      <div class="panel t-dark">
+        <p class="panel-label">Scuro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema scuro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <path class="si" fill="none" stroke-width="13" stroke-linejoin="round" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <path class="sp" fill="none" stroke-width="2.2" stroke-dasharray="4 4" d="M10 62 27.5 13Q32 3 36.5 13L54 62"/>
+  <circle cx="32" cy="44" r="5.5" class="fb"/></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+    </div>
+  </section>
+  <section class="card" id="logo-5" aria-labelledby="h5">
+    <header class="card-head">
+      <p class="num">05</p>
+      <div>
+        <h2 id="h5">Timbro DA</h2>
+        <p class="idea">Il visto sul passaporto del gruppo: le iniziali di Dispersi in Albania in un timbro un po' storto.</p>
+      </div>
+      <a class="file" href="logo-5.svg">logo-5.svg</a>
+    </header>
+    <div class="themes">
+      <div class="panel t-light">
+        <p class="panel-label">Chiaro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema chiaro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+      <div class="panel t-dark">
+        <p class="panel-label">Scuro</p>
+        <div class="sizes">
+          <figure><svg class="mark " viewBox="0 0 64 64" width="120" height="120" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><figcaption>120 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="48" height="48" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><figcaption>48 px</figcaption></figure>
+          <figure><svg class="mark " viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><figcaption>32 px</figcaption></figure>
+          <figure class="tab-fig">
+            <div class="tab"><svg class="mark " viewBox="0 0 64 64" width="16" height="16" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><span>Dispersi in Albania</span></div>
+            <figcaption>scheda, 16 px</figcaption>
+          </figure>
+        </div>
+        <div class="appbar" aria-label="Anteprima intestazione, tema scuro">
+          <span class="brand"><svg class="mark brand-mark" viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><span>Dispersi in Albania</span></span>
+          <span class="appbar-actions">
+            <span class="trip-code"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>ue4b72</span></span>
+            <span class="icon-btn"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></span>
+          </span>
+        </div>
+        <div class="lockup"><svg class="mark " viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 32 32)">
+    <rect x="4" y="13" width="56" height="38" rx="6" fill="none" class="sb" stroke-width="4.5"/>
+    <g fill="none" class="sb" stroke-width="5.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M12.5 21.5v21h4.5c6.5 0 10-4 10-10.5s-3.5-10.5-10-10.5Z"/>
+      <path d="M34.5 42.5 41.5 21.5h1L49.5 42.5M37.3 35.5h9.4"/>
+    </g>
+  </g></svg><span>Dispersi<br>in Albania</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

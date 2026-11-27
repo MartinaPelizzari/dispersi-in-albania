@@ -53,10 +53,10 @@ export function icon(name, { size = 20, label } = {}) {
   return svg;
 }
 
-// Rosa delle fette (marchio): quattro spicchi nei colori di zona e un punto rosso al centro (Tirana)
-export function rose(cls = 'rose') {
+// Logo "Aquila in volo" (docs/loghi/logo-3.svg): colori dalle classi CSS .eagle
+export function logo(cls = 'eagle') {
   const t = document.createElement('template');
-  t.innerHTML = `<svg class="${cls}" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><path class="rose-n" d="M60 60 L24.64 24.64 A50 50 0 0 1 95.36 24.64 Z"/><path class="rose-e" d="M60 60 L95.36 24.64 A50 50 0 0 1 95.36 95.36 Z"/><path class="rose-s" d="M60 60 L95.36 95.36 A50 50 0 0 1 24.64 95.36 Z"/><path class="rose-o" d="M60 60 L24.64 95.36 A50 50 0 0 1 24.64 24.64 Z"/><circle cx="60" cy="60" r="9" class="rose-center"/></svg>`;
+  t.innerHTML = `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/><path d="M30 34 21 18M34 34 43 18" fill="none" stroke-width="5.5" stroke-linecap="round"/><circle cx="20" cy="14" r="6"/><circle cx="44" cy="14" r="6"/><path d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/><path d="M32 37 39 57 32 52 25 57Z"/></svg>`;
   return t.content.firstChild;
 }
 

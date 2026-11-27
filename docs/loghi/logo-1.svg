@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t">
+  <title id="t">Dispersi in Albania: Bussola matta</title>
+  <style>
+    svg{--ink:#15171E;--paper:#F5F2EC;--brand:#C8102E;--zn:#4338CA;--ze:#B45309;--zs:#047857;--zo:#0369A1}
+    @media (prefers-color-scheme:dark){svg{--ink:#ECEEF2;--paper:#0D1015;--brand:#FF6B78;--zn:#8E9BFF;--ze:#F2A24A;--zs:#45C79A;--zo:#9BDCFF}}
+    .fi{fill:var(--ink)}.si{stroke:var(--ink)}.fp{fill:var(--paper)}.sp{stroke:var(--paper)}.fb{fill:var(--brand)}.sb{stroke:var(--brand)}.fn{fill:var(--zn)}.sn{stroke:var(--zn)}.fe{fill:var(--ze)}.se{stroke:var(--ze)}.fs{fill:var(--zs)}.ss{stroke:var(--zs)}.fo{fill:var(--zo)}.so{stroke:var(--zo)}
+  </style>
+  <path d="M52.78 20A24 24 0 1 1 39.42 9.17" fill="none" class="si" stroke-width="5.5" stroke-linecap="round"/>
+  <g class="si" stroke-width="3.5" stroke-linecap="round">
+    <path d="M32 14v3M50 32h-3M32 50v-3M14 32h3"/>
+  </g>
+  <g transform="rotate(38 32 32)">
+    <path class="fb" d="M32 0 38.5 32h-13Z"/>
+    <path class="fi" d="M25.5 32h13L32 51Z"/>
+  </g>
+  <circle cx="32" cy="32" r="3.6" class="fp"/>
+</svg>
