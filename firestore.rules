@@ -19,6 +19,9 @@ service cloud.firestore {
   // Appartenenza "leggera" (1 lettura invece di 2) per le scritture del batch di pianificazione.
   function memberLite() { return signed() && exists(/databases/$(db)/documents/trips/$(t)/members/$(uid())); }
   function scheduled() { return exists(/databases/$(db)/documents/trips/$(t)/schedule/result); }
+  function SEATS() { return ['s1','s2','s3','s4']; }
+  // Gli unici campi del documento che cambiano con questa scrittura sono quelli elencati.
+  function changedOnly(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
   function PEOPLE() { return ['Eli','Marti','Cami','Nic']; }
   // Le 4 fette, come saranno dopo il batch, sono una permutazione valida. Ogni documento è letto una sola volta (limite di 10 accessi).
   function validPerm() {

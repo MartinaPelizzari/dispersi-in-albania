@@ -1,0 +1,553 @@
+// Prova delle regole Firestore con l'emulatore. Le scritture ripetono quelle di js/store-firebase.js (stessi batch,
+// stesse transazioni, stessi campi e tipi). Avvio: vedi README ("Test delle regole Firestore").
+import { test, describe, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import {
+  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, serverTimestamp, Timestamp,
+  collection, getDocs, setLogLevel,
+} from 'firebase/firestore';
+import { CONFIG } from '../js/config.js';
+import { SEATS, pinHash, drawAssignments, roundHandoff } from '../js/logic.js';
+
+const code = CONFIG.tripId;
+const PROJECT = 'demo-dispersi';
+const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8089').split(':');
+const U = { s1: 'uid-eli', s2: 'uid-marti', s3: 'uid-cami', s4: 'uid-nic' }; // un dispositivo per posto
+const PIN = { s1: '1111', s2: '2222', s3: '3333', s4: '4444' };
+const SLOT = { s1: 'satA', s2: 'satB', s3: 'sunA', s4: 'sunB' }; // turni usati nelle prove
+const ZONE = { s1: 'N', s2: 'E', s3: 'S', s4: 'O' };
+
+setLogLevel('silent');
+let env;
+const dbOf = (uid) => env.authenticatedContext(uid).firestore();
+const anon = () => env.unauthenticatedContext().firestore();
+const T = (db, ...p) => doc(db, 'trips', code, ...p);
+const seatNum = (s) => Number(s.slice(1));
+
+// ---------- le scritture del client, riportate da store-firebase.js ----------
+const shiftsAt = (cfg = CONFIG.shifts) => {
+  const o = {};
+  for (const [k, v] of Object.entries(cfg)) o[k] = { start: Timestamp.fromDate(new Date(v.start)), end: Timestamp.fromDate(new Date(v.end)) };
+  return o;
+};
+const tripData = () => ({ names: CONFIG.people, shifts: shiftsAt(), votes: {}, createdAt: serverTimestamp() });
+const ensureTrip = (db) => setDoc(T(db), tripData());
+
+// Nuovo posto libero: members + secrets + seats in un batch
+async function joinFree(db, me, seat, pin = PIN[seat]) {
+  const hash = await pinHash(code, seat, pin);
+  const b = writeBatch(db);
+  b.set(T(db, 'members', me), { seat, pinHash: hash });
+  b.set(T(db, 'secrets', seat), { pinHash: hash });
+  b.set(T(db, 'seats', seat), { uid: me, name: CONFIG.people[seatNum(seat) - 1] });
+  return b.commit();
+}
+// Posto già occupato da un altro dispositivo: members + update seats.uid
+async function joinTaken(db, me, seat, pin) {
+  const hash = await pinHash(code, seat, pin);
+  const b = writeBatch(db);
+  b.set(T(db, 'members', me), { seat, pinHash: hash });
+  b.update(T(db, 'seats', seat), { uid: me });
+  return b.commit();
+}
+// "Non sono io"
+function release(db, me, seat) {
+  const b = writeBatch(db);
+  b.delete(T(db, 'members', me));
+  b.delete(T(db, 'seats', seat));
+  b.delete(T(db, 'secrets', seat));
+  return b.commit();
+}
+// runDraw: marcatore + 4 assegnazioni nella stessa transazione
+function runDraw(db, a = Object.fromEntries(SEATS.map((s) => [s, { zone: ZONE[s] }]))) {
+  return runTransaction(db, async (tx) => {
+    const m = T(db, 'draw', 'result');
+    if ((await tx.get(m)).exists()) return;
+    tx.set(m, { at: serverTimestamp(), done: true });
+    for (const s of SEATS) tx.set(T(db, 'assign', s), a[s]);
+  });
+}
+const summaryOf = (s) => ({
+  startCell: { lat: 820 + seatNum(s), lng: 396 }, endCell: { lat: 826, lng: 396 + seatNum(s) },
+  durMin: 240, lightMin: 120, eveningMin: 0, hasMeal: true,
+});
+const saveSummary = (db, seat, summary = summaryOf(seat)) => setDoc(T(db, 'summary', seat), { ...summary, at: serverTimestamp() });
+const handoffsData = () => ({
+  sat: roundHandoff({ lat: 41.4, lng: 19.9, km: 22, min: 30, endMin: 15 * 60 }),
+  sun: roundHandoff({ lat: 41.2, lng: 19.7, km: 18, min: 25, endMin: 14 * 60 + 30 }),
+});
+function writeSchedule(db, slots = Object.fromEntries(SEATS.map((s) => [s, { shift: SLOT[s] }])), handoffs = handoffsData()) {
+  return runTransaction(db, async (tx) => {
+    const m = T(db, 'schedule', 'result');
+    if ((await tx.get(m)).exists()) return;
+    tx.set(m, { at: serverTimestamp(), done: true });
+    for (const s of SEATS) tx.set(T(db, 'slot', s), slots[s]);
+    for (const day of ['sat', 'sun']) tx.set(T(db, 'handoffs', day), { ...handoffs[day], label: 'Prova', at: serverTimestamp() });
+  });
+}
+const savePlan = (db, seat, stops = [{ name: 'Kruja', time: '10:00' }]) => setDoc(T(db, 'plans', seat), { stops, updatedAt: serverTimestamp() });
+const vote = (db, seat) => updateDoc(T(db), { [`votes.${seat}`]: true });
+const bump = (db, seat, limit = 80) => runTransaction(db, async (tx) => {
+  const ref = T(db, 'usage', seat);
+  const s = await tx.get(ref);
+  const n = (s.exists() ? s.data().n : 0) + 1;
+  if (n > limit) throw new Error('limit');
+  if (s.exists()) tx.update(ref, { n }); else tx.set(ref, { n });
+  return n;
+});
+
+// ---------- stadi del viaggio ----------
+const ok = assertSucceeds;
+const ko = assertFails;
+async function stJoin() { await ok(ensureTrip(dbOf('uid-eli'))); for (const s of SEATS) await ok(joinFree(dbOf(U[s]), U[s], s)); }
+async function stDraw() { await stJoin(); await ok(runDraw(dbOf(U.s1))); }
+async function stSummaries() { await stDraw(); for (const s of SEATS) await ok(saveSummary(dbOf(U[s]), s)); }
+async function stSchedule() { await stSummaries(); await ok(writeSchedule(dbOf(U.s2))); }
+
+// Viaggio con orari fissati a mano (regole disattivate): state dopo la pianificazione.
+// satA: iniziato e non finito; satB, sunA, sunB: nel futuro. `shifts` permette di cambiare gli orari.
+async function seedFull({ shifts, votes = {}, noSlots = false } = {}) {
+  const now = Date.now();
+  const h = 3600 * 1000;
+  const mk = (a, b) => ({ start: Timestamp.fromMillis(now + a * h), end: Timestamp.fromMillis(now + b * h) });
+  const sh = shifts || { satA: mk(-1, 1), satB: mk(1, 5), sunA: mk(24, 30), sunB: mk(30, 36) };
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(T(db), { names: CONFIG.people, shifts: sh, votes, createdAt: Timestamp.now() });
+    for (const s of SEATS) {
+      const hash = await pinHash(code, s, PIN[s]);
+      await setDoc(T(db, 'members', U[s]), { seat: s, pinHash: hash });
+      await setDoc(T(db, 'secrets', s), { pinHash: hash });
+      await setDoc(T(db, 'seats', s), { uid: U[s], name: CONFIG.people[seatNum(s) - 1] });
+      await setDoc(T(db, 'assign', s), { zone: ZONE[s] });
+      await setDoc(T(db, 'summary', s), { ...summaryOf(s), at: Timestamp.now() });
+      if (!noSlots) await setDoc(T(db, 'slot', s), { shift: SLOT[s] });
+      await setDoc(T(db, 'plans', s), { stops: [{ name: 'X' }], updatedAt: Timestamp.now() });
+    }
+    await setDoc(T(db, 'draw', 'result'), { at: Timestamp.now(), done: true });
+    if (!noSlots) {
+      await setDoc(T(db, 'schedule', 'result'), { at: Timestamp.now(), done: true });
+      const hd = handoffsData();
+      for (const d of ['sat', 'sun']) await setDoc(T(db, 'handoffs', d), { ...hd[d], label: 'Prova', at: Timestamp.now() });
+    }
+  });
+}
+
+before(async () => {
+  env = await initializeTestEnvironment({
+    projectId: PROJECT,
+    firestore: { host, port: Number(port), rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
+  });
+});
+after(async () => { await env?.cleanup(); });
+beforeEach(async () => { await env.clearFirestore(); });
+
+describe('creazione del viaggio', () => {
+  test('nomi e orari giusti: consentita', async () => { await ok(ensureTrip(dbOf('uid-eli'))); });
+  test('senza accesso: negata', async () => { await ko(ensureTrip(anon())); });
+  test('nomi sbagliati: negata', async () => {
+    await ko(setDoc(T(dbOf('x')), { ...tripData(), names: ['Eli', 'Marti', 'Cami', 'Zoe'] }));
+  });
+  test('orario anticipato: negata', async () => {
+    const s = shiftsAt(); s.satA.start = Timestamp.fromMillis(Date.now() - 3600e3);
+    await ko(setDoc(T(dbOf('x')), { ...tripData(), shifts: s }));
+  });
+  test('voti già presenti: negata', async () => { await ko(setDoc(T(dbOf('x')), { ...tripData(), votes: { s1: true } })); });
+  test('campo extra: negata', async () => { await ko(setDoc(T(dbOf('x')), { ...tripData(), extra: 1 })); });
+  test('id diverso da dispersi-2026: negata', async () => { await ko(setDoc(doc(dbOf('x'), 'trips', 'altro'), tripData())); });
+  test('seconda creazione (sovrascrittura): negata', async () => {
+    await ok(ensureTrip(dbOf('uid-eli')));
+    await ko(ensureTrip(dbOf('uid-marti')));
+  });
+});
+
+describe('ingresso e rientro', () => {
+  test('posto libero: batch members+secrets+seats', async () => {
+    await ok(ensureTrip(dbOf('uid-eli')));
+    await ok(joinFree(dbOf(U.s1), U.s1, 's1'));
+    await ok(joinFree(dbOf(U.s2), U.s2, 's2'));
+  });
+  test('posto libero: titolare del posto ok, secrets non leggibile', async () => {
+    await stJoin();
+    await ko(getDoc(T(dbOf(U.s1), 'secrets', 's1')));
+    await ok(getDoc(T(dbOf(U.s1), 'members', U.s1)));
+    await ko(getDoc(T(dbOf(U.s1), 'members', U.s2)));
+  });
+  test('posto libero: hash incoerente tra members e secrets: negato', async () => {
+    await ok(ensureTrip(dbOf('uid-eli')));
+    const db = dbOf('uid-eli');
+    const b = writeBatch(db);
+    b.set(T(db, 'members', 'uid-eli'), { seat: 's1', pinHash: 'aaa' });
+    b.set(T(db, 'secrets', 's1'), { pinHash: 'bbb' });
+    b.set(T(db, 'seats', 's1'), { uid: 'uid-eli', name: 'Eli' });
+    await ko(b.commit());
+  });
+  test('posto libero: nome o posto fuori elenco: negato', async () => {
+    await ok(ensureTrip(dbOf('uid-eli')));
+    const db = dbOf('uid-eli');
+    const hash = await pinHash(code, 's9', '1');
+    const b = writeBatch(db);
+    b.set(T(db, 'members', 'uid-eli'), { seat: 's9', pinHash: hash });
+    b.set(T(db, 'secrets', 's9'), { pinHash: hash });
+    b.set(T(db, 'seats', 's9'), { uid: 'uid-eli', name: 'X' });
+    await ko(b.commit());
+  });
+  test('rientro da nuovo dispositivo col PIN giusto', async () => {
+    await stJoin();
+    await ok(joinTaken(dbOf('uid-nuovo'), 'uid-nuovo', 's1', PIN.s1));
+    assert.equal((await getDoc(T(dbOf('uid-nuovo'), 'seats', 's1'))).data().uid, 'uid-nuovo');
+    // il vecchio dispositivo non è più membro: non legge più il riassunto
+    await ko(getDocs(collection(dbOf(U.s1), 'trips', code, 'summary')));
+  });
+  test('rientro da nuovo dispositivo col PIN sbagliato: negato', async () => {
+    await stJoin();
+    await ko(joinTaken(dbOf('uid-nuovo'), 'uid-nuovo', 's1', '9999'));
+    assert.equal((await getDoc(T(dbOf('uid-nuovo'), 'seats', 's1'))).data().uid, U.s1);
+  });
+  test('rientro sul dispositivo che aveva perso il posto (membro esistente): update uid', async () => {
+    await stJoin();
+    await ok(joinTaken(dbOf('uid-nuovo'), 'uid-nuovo', 's1', PIN.s1));
+    // il vecchio dispositivo riprende il posto: ha ancora il suo members col PIN giusto
+    await ok(updateDoc(T(dbOf(U.s1), 'seats', 's1'), { uid: U.s1 }));
+  });
+  test('rubare il posto di un altro senza PIN (update diretto): negato', async () => {
+    await stJoin();
+    await ko(updateDoc(T(dbOf(U.s2), 'seats', 's1'), { uid: U.s2 }));
+  });
+  test('non sono io: libera il posto prima dell\'estrazione', async () => {
+    await stJoin();
+    await ok(release(dbOf(U.s1), U.s1, 's1'));
+    assert.equal((await getDoc(T(dbOf(U.s2), 'seats', 's1'))).exists(), false);
+  });
+  test('cambio posto prima dell\'estrazione: rilascio e nuovo posto', async () => {
+    await ok(ensureTrip(dbOf('uid-eli')));
+    await ok(joinFree(dbOf(U.s1), U.s1, 's1'));
+    await ok(release(dbOf(U.s1), U.s1, 's1'));
+    await ok(joinFree(dbOf(U.s1), U.s1, 's3', '5555'));
+    assert.equal((await getDoc(T(dbOf(U.s2), 'seats', 's3'))).data().uid, U.s1);
+  });
+  test('liberare il posto di un altro: negato', async () => {
+    await stJoin();
+    await ko(release(dbOf(U.s2), U.s2, 's1'));
+  });
+  test('liberare il posto dopo l\'estrazione: negato', async () => {
+    await stDraw();
+    await ko(release(dbOf(U.s1), U.s1, 's1'));
+  });
+});
+
+describe('estrazione delle zone', () => {
+  test('con 4 posti: transazione ok (marcatore + 4 assign)', async () => {
+    await stJoin();
+    await ok(runDraw(dbOf(U.s1)));
+    for (const s of SEATS) assert.equal((await getDoc(T(dbOf(U[s]), 'assign', s))).data().zone, ZONE[s]);
+  });
+  test('estrazione casuale vera (drawAssignments): ok', async () => {
+    await stJoin();
+    await ok(runDraw(dbOf(U.s3), drawAssignments()));
+  });
+  test('con 3 posti: negata', async () => {
+    await ok(ensureTrip(dbOf('uid-eli')));
+    for (const s of ['s1', 's2', 's3']) await ok(joinFree(dbOf(U[s]), U[s], s));
+    await ko(runDraw(dbOf(U.s1)));
+  });
+  test('non membro: negata', async () => {
+    await stJoin();
+    await ko(runDraw(dbOf('uid-estraneo')));
+  });
+  test('una sola volta: la seconda scrittura del marcatore è negata', async () => {
+    await stDraw();
+    const db = dbOf(U.s2);
+    await ko(runTransaction(db, async (tx) => {
+      tx.set(T(db, 'draw', 'result'), { at: serverTimestamp(), done: true });
+      for (const s of SEATS) tx.set(T(db, 'assign', s), { zone: 'S' });
+    }));
+    await ok(runDraw(dbOf(U.s2))); // il client vede il marcatore e non fa nulla
+    assert.equal((await getDoc(T(dbOf(U.s1), 'assign', 's1'))).data().zone, 'N');
+  });
+  test('zone duplicate (non permutazione): negata', async () => {
+    await stJoin();
+    await ko(runDraw(dbOf(U.s1), Object.fromEntries(SEATS.map((s) => [s, { zone: 'N' }]))));
+  });
+  test('zona sconosciuta: negata', async () => {
+    await stJoin();
+    await ko(runDraw(dbOf(U.s1), { s1: { zone: 'X' }, s2: { zone: 'E' }, s3: { zone: 'S' }, s4: { zone: 'O' } }));
+  });
+  test('assegnazione con campi extra: negata', async () => {
+    await stJoin();
+    await ko(runDraw(dbOf(U.s1), { s1: { zone: 'N', shift: 'satA' }, s2: { zone: 'E' }, s3: { zone: 'S' }, s4: { zone: 'O' } }));
+  });
+  test('assign scritto senza marcatore: negato', async () => {
+    await stJoin();
+    await ko(setDoc(T(dbOf(U.s1), 'assign', 's1'), { zone: 'N' }));
+  });
+});
+
+describe('lettura di assign prima della rivelazione', () => {
+  test('la propria fetta sì, quella altrui no', async () => {
+    await stDraw();
+    await ok(getDoc(T(dbOf(U.s1), 'assign', 's1')));
+    await ko(getDoc(T(dbOf(U.s1), 'assign', 's2')));
+  });
+  test('un estraneo non legge nulla; list negata', async () => {
+    await stDraw();
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'assign', 's1')));
+    await ko(getDocs(collection(dbOf(U.s1), 'trips', code, 'assign')));
+  });
+  test('modifica e cancellazione della propria fetta: negate', async () => {
+    await stDraw();
+    await ko(updateDoc(T(dbOf(U.s1), 'assign', 's1'), { zone: 'E' }));
+    await ko(deleteDoc(T(dbOf(U.s1), 'assign', 's1')));
+  });
+});
+
+describe('summary', () => {
+  test('scrittura dal titolare dopo l\'estrazione', async () => {
+    await stDraw();
+    await ok(saveSummary(dbOf(U.s1), 's1'));
+    await ok(saveSummary(dbOf(U.s1), 's1', { ...summaryOf('s1'), durMin: 300 })); // aggiornamento
+  });
+  test('prima dell\'estrazione: negata', async () => {
+    await stJoin();
+    await ko(saveSummary(dbOf(U.s1), 's1'));
+  });
+  test('summary di un altro posto: negata', async () => {
+    await stDraw();
+    await ko(saveSummary(dbOf(U.s1), 's2'));
+  });
+  test('formati errati: negati', async () => {
+    await stDraw();
+    const db = dbOf(U.s1);
+    const base = summaryOf('s1');
+    for (const bad of [
+      { ...base, durMin: 245 }, { ...base, durMin: 0 }, { ...base, durMin: 1000 }, { ...base, durMin: 240.5 },
+      { ...base, startCell: { lat: 826.5, lng: 396 } }, { ...base, startCell: { lat: 100, lng: 396 } },
+      { ...base, startCell: { lat: 826, lng: 396, x: 1 } }, { ...base, hasMeal: 'si' }, { ...base, lightMin: -1 },
+      { ...base, tappe: ['Kruja'] }, { ...base, eveningMin: 901 },
+    ]) await ko(saveSummary(db, 's1', bad));
+    await ko(setDoc(T(db, 'summary', 's1'), { ...base, at: Timestamp.fromMillis(1) })); // at diverso da request.time
+  });
+  test('lettura: ogni membro sì, estraneo no', async () => {
+    await stSummaries();
+    const qs = await ok(getDocs(collection(dbOf(U.s2), 'trips', code, 'summary')));
+    assert.equal(qs.size, 4);
+    await ko(getDocs(collection(dbOf('uid-estraneo'), 'trips', code, 'summary')));
+  });
+  test('riapertura del piano (delete) prima della pianificazione ok, dopo negata', async () => {
+    await stSummaries();
+    await ok(deleteDoc(T(dbOf(U.s1), 'summary', 's1')));
+    await ok(saveSummary(dbOf(U.s1), 's1'));
+    await ok(writeSchedule(dbOf(U.s1)));
+    await ko(deleteDoc(T(dbOf(U.s1), 'summary', 's1')));
+  });
+});
+
+describe('pianificazione', () => {
+  test('con 4 summary: schedule/result + 4 slot + 2 handoffs', async () => {
+    await stSummaries();
+    await ok(writeSchedule(dbOf(U.s3)));
+  });
+  test('con 3 summary: negata', async () => {
+    await stDraw();
+    for (const s of ['s1', 's2', 's3']) await ok(saveSummary(dbOf(U[s]), s));
+    await ko(writeSchedule(dbOf(U.s1)));
+  });
+  test('non membro: negata', async () => {
+    await stSummaries();
+    await ko(writeSchedule(dbOf('uid-estraneo')));
+  });
+  test('seconda pianificazione: negata', async () => {
+    await stSchedule();
+    const db = dbOf(U.s1);
+    await ko(runTransaction(db, async (tx) => {
+      tx.set(T(db, 'schedule', 'result'), { at: serverTimestamp(), done: true });
+      for (const s of SEATS) tx.set(T(db, 'slot', s), { shift: 'satA' });
+    }));
+    await ok(writeSchedule(dbOf(U.s1))); // il client esce subito
+  });
+  test('turni non permutazione: negata', async () => {
+    await stSummaries();
+    await ko(writeSchedule(dbOf(U.s1), Object.fromEntries(SEATS.map((s) => [s, { shift: 'satA' }]))));
+  });
+  test('turno sconosciuto o campo extra: negata', async () => {
+    await stSummaries();
+    await ko(writeSchedule(dbOf(U.s1), { s1: { shift: 'satX' }, s2: { shift: 'satB' }, s3: { shift: 'sunA' }, s4: { shift: 'sunB' } }));
+    await ko(writeSchedule(dbOf(U.s1), { s1: { shift: 'satA', x: 1 }, s2: { shift: 'satB' }, s3: { shift: 'sunA' }, s4: { shift: 'sunB' } }));
+  });
+  test('handoff malformato: negata', async () => {
+    await stSummaries();
+    const h = handoffsData();
+    await ko(writeSchedule(dbOf(U.s1), undefined, { ...h, sat: { ...h.sat, km: 23 } }));
+    await ko(writeSchedule(dbOf(U.s1), undefined, { ...h, sat: { ...h.sat, end: '16:00' } }));
+  });
+  test('slot scritti senza marcatore: negato', async () => {
+    await stSummaries();
+    await ko(setDoc(T(dbOf(U.s1), 'slot', 's1'), { shift: 'satA' }));
+  });
+  test('slot modificato dopo: negato', async () => {
+    await stSchedule();
+    await ko(updateDoc(T(dbOf(U.s1), 'slot', 's1'), { shift: 'sunB' }));
+  });
+});
+
+describe('slot e plans: prima e dopo l\'inizio del turno', () => {
+  test('prima dell\'inizio (orari fissi nel futuro): gli altri non leggono slot e plan', async () => {
+    await stSchedule();
+    await ok(getDoc(T(dbOf(U.s1), 'slot', 's1')));
+    await ko(getDoc(T(dbOf(U.s1), 'slot', 's2')));
+    await ko(getDoc(T(dbOf(U.s1), 'plans', 's2')));
+    await ko(getDoc(T(dbOf(U.s1), 'assign', 's2')));
+  });
+  test('dopo l\'inizio (satA iniziato): gli altri leggono slot, plan e assign di s1, non degli altri', async () => {
+    await seedFull();
+    for (const s of ['s2', 's3', 's4']) {
+      await ok(getDoc(T(dbOf(U[s]), 'slot', 's1')));
+      await ok(getDoc(T(dbOf(U[s]), 'plans', 's1')));
+      await ok(getDoc(T(dbOf(U[s]), 'assign', 's1')));
+    }
+    await ko(getDoc(T(dbOf(U.s1), 'slot', 's2')));
+    await ko(getDoc(T(dbOf(U.s1), 'plans', 's3')));
+    await ko(getDoc(T(dbOf(U.s1), 'assign', 's4')));
+  });
+  test('dopo l\'inizio: un estraneo (non membro) non legge', async () => {
+    await seedFull();
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'slot', 's1')));
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'plans', 's1')));
+  });
+  test('voto unanime: rivela tutto', async () => {
+    await seedFull({ votes: { s1: true, s2: true, s3: true, s4: true } });
+    await ok(getDoc(T(dbOf(U.s1), 'slot', 's4')));
+    await ok(getDoc(T(dbOf(U.s1), 'plans', 's4')));
+    await ok(getDoc(T(dbOf(U.s1), 'assign', 's4')));
+  });
+  test('3 voti su 4: non rivela', async () => {
+    await seedFull({ votes: { s1: true, s2: true, s3: true } });
+    await ko(getDoc(T(dbOf(U.s1), 'plans', 's4')));
+  });
+  test('voto unanime prima della pianificazione (slot assenti): rivela assign e plans', async () => {
+    await seedFull({ votes: { s1: true, s2: true, s3: true, s4: true }, noSlots: true });
+    await ok(getDoc(T(dbOf(U.s1), 'assign', 's4')));
+    await ok(getDoc(T(dbOf(U.s1), 'plans', 's4')));
+  });
+  test('prima della pianificazione senza voti: gli altri non leggono', async () => {
+    await seedFull({ noSlots: true });
+    await ko(getDoc(T(dbOf(U.s1), 'assign', 's4')));
+    await ko(getDoc(T(dbOf(U.s1), 'plans', 's4')));
+  });
+  test('list su slot e plans: negata', async () => {
+    await seedFull();
+    await ko(getDocs(collection(dbOf(U.s1), 'trips', code, 'slot')));
+    await ko(getDocs(collection(dbOf(U.s1), 'trips', code, 'plans')));
+  });
+});
+
+describe('salvataggio del piano', () => {
+  test('prima dell\'estrazione: negato', async () => {
+    await stJoin();
+    await ko(savePlan(dbOf(U.s1), 's1'));
+  });
+  test('dopo l\'estrazione, prima della pianificazione: ok e aggiornabile', async () => {
+    await stDraw();
+    await ok(savePlan(dbOf(U.s1), 's1'));
+    await ok(savePlan(dbOf(U.s1), 's1', [{ name: 'A' }, { name: 'B' }]));
+  });
+  test('dopo la pianificazione, turno non finito: ok', async () => {
+    await stSchedule();
+    await ok(savePlan(dbOf(U.s1), 's1'));
+  });
+  test('turno finito: negato', async () => {
+    const now = Date.now();
+    const mk = (a, b) => ({ start: Timestamp.fromMillis(now + a * 3600e3), end: Timestamp.fromMillis(now + b * 3600e3) });
+    await seedFull({ shifts: { satA: mk(-6, -1), satB: mk(-1, 5), sunA: mk(24, 30), sunB: mk(30, 36) } });
+    await ko(savePlan(dbOf(U.s1), 's1'));
+    await ok(savePlan(dbOf(U.s2), 's2')); // satB è in corso
+  });
+  test('piano di un altro, più di 12 tappe, campi extra: negati', async () => {
+    await stDraw();
+    await ko(savePlan(dbOf(U.s1), 's2'));
+    await ko(savePlan(dbOf(U.s1), 's1', Array.from({ length: 13 }, (_, i) => ({ name: 'T' + i }))));
+    await ok(savePlan(dbOf(U.s1), 's1', Array.from({ length: 12 }, (_, i) => ({ name: 'T' + i }))));
+    await ko(setDoc(T(dbOf(U.s1), 'plans', 's1'), { stops: [], updatedAt: serverTimestamp(), extra: 1 }));
+  });
+  test('cancellazione del piano: negata', async () => {
+    await stDraw();
+    await ok(savePlan(dbOf(U.s1), 's1'));
+    await ko(deleteDoc(T(dbOf(U.s1), 'plans', 's1')));
+  });
+});
+
+describe('handoffs', () => {
+  test('lo legge solo chi ha il turno B di quel giorno', async () => {
+    await stSchedule();
+    // s2 = satB, s4 = sunB; s1 = satA, s3 = sunA
+    await ok(getDoc(T(dbOf(U.s2), 'handoffs', 'sat')));
+    await ko(getDoc(T(dbOf(U.s2), 'handoffs', 'sun')));
+    await ok(getDoc(T(dbOf(U.s4), 'handoffs', 'sun')));
+    await ko(getDoc(T(dbOf(U.s4), 'handoffs', 'sat')));
+    await ko(getDoc(T(dbOf(U.s1), 'handoffs', 'sat')));
+    await ko(getDoc(T(dbOf(U.s3), 'handoffs', 'sun')));
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'handoffs', 'sat')));
+  });
+  test('lo aggiorna chi ha il turno A del giorno, non gli altri', async () => {
+    await stSchedule();
+    const h = { ...handoffsData().sat, label: 'Nuovo', at: serverTimestamp() };
+    await ok(setDoc(T(dbOf(U.s1), 'handoffs', 'sat'), h));
+    await ko(setDoc(T(dbOf(U.s2), 'handoffs', 'sat'), h));
+    await ko(setDoc(T(dbOf(U.s3), 'handoffs', 'sat'), h));
+    await ok(setDoc(T(dbOf(U.s3), 'handoffs', 'sun'), h));
+  });
+  test('aggiornamento malformato: negato', async () => {
+    await stSchedule();
+    await ko(setDoc(T(dbOf(U.s1), 'handoffs', 'sat'), { ...handoffsData().sat, label: 'x'.repeat(41), at: serverTimestamp() }));
+  });
+  test('creazione fuori dal batch di pianificazione: negata', async () => {
+    await stSummaries();
+    await ko(setDoc(T(dbOf(U.s1), 'handoffs', 'sat'), { ...handoffsData().sat, label: 'P', at: serverTimestamp() }));
+  });
+});
+
+describe('voto', () => {
+  test('ognuno vota per sé', async () => {
+    await stSchedule();
+    for (const s of SEATS) await ok(vote(dbOf(U[s]), s));
+    assert.equal(Object.keys((await getDoc(T(dbOf(U.s1)))).data().votes).length, 4);
+  });
+  test('votare per un altro, o false, o modificare altri campi: negato', async () => {
+    await stSchedule();
+    await ko(vote(dbOf(U.s1), 's2'));
+    await ko(updateDoc(T(dbOf(U.s1)), { 'votes.s1': false }));
+    await ko(updateDoc(T(dbOf(U.s1)), { names: ['a', 'b', 'c', 'd'] }));
+    await ko(vote(dbOf('uid-estraneo'), 's1'));
+  });
+  test('il voto unanime rivela i piani (flusso reale)', async () => {
+    await stSchedule();
+    await savePlanOk();
+    await ko(getDoc(T(dbOf(U.s1), 'plans', 's4')));
+    for (const s of SEATS) await ok(vote(dbOf(U[s]), s));
+    await ok(getDoc(T(dbOf(U.s1), 'plans', 's4')));
+    await ok(getDoc(T(dbOf(U.s1), 'slot', 's4')));
+    await ok(getDoc(T(dbOf(U.s1), 'assign', 's4')));
+  });
+});
+async function savePlanOk() { await ok(savePlan(dbOf(U.s4), 's4')); }
+
+describe('usage', () => {
+  test('contatore fino al limite (80), l\'81 negato', async () => {
+    await stJoin();
+    const db = dbOf(U.s1);
+    for (let i = 1; i <= 80; i++) assert.equal(await ok(bump(db, 's1')), i);
+    await ko(setDoc(T(db, 'usage', 's1'), { n: 81 }));
+    await ko(updateDoc(T(db, 'usage', 's1'), { n: 81 }));
+  });
+  test('saltare di più di uno, partire da n diverso da 1, usage altrui: negato', async () => {
+    await stJoin();
+    await ko(setDoc(T(dbOf(U.s1), 'usage', 's1'), { n: 5 }));
+    await ok(setDoc(T(dbOf(U.s1), 'usage', 's1'), { n: 1 }));
+    await ko(updateDoc(T(dbOf(U.s1), 'usage', 's1'), { n: 5 }));
+    await ko(setDoc(T(dbOf(U.s2), 'usage', 's1'), { n: 1 }));
+    await ko(getDoc(T(dbOf(U.s2), 'usage', 's1')));
+    await ok(getDoc(T(dbOf(U.s1), 'usage', 's1')));
+  });
+});

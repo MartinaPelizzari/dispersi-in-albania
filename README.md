@@ -16,6 +16,19 @@ Apri http://localhost:8080. Il viaggio è uno solo (`tripId` in `js/config.js`) 
 
 Test della logica: `node --test` (su Node 24 non passare la cartella `tests/`).
 
+### Test delle regole Firestore (emulatore)
+
+La cartella `tests-rules/` prova `firestore.rules` con l'emulatore Firestore, ripetendo le scritture di `js/store-firebase.js` (70 casi: creazione del viaggio, ingresso e rientro col PIN, estrazione, riassunti, pianificazione, rivelazioni, passaggio di consegne, voto, contatore). Non fa parte del sito e `node --test` nella radice non la esegue. Serve Java 21 (macOS: `brew install openjdk@21`).
+
+```
+cd tests-rules
+npm install
+export JAVA_HOME=/opt/homebrew/opt/openjdk@21 PATH=/opt/homebrew/opt/openjdk@21/bin:$PATH
+npm test
+```
+
+`npm test` avvia l'emulatore sulla porta 8089 (non usa Firebase vero) e carica `../firestore.rules` direttamente dal test: `firebase.json` non indica le regole perché Firebase rifiuta percorsi fuori dalla cartella del progetto. Ogni richiesta può leggere al massimo 10 documenti nelle regole (20 per un batch o una transazione): l'emulatore lo applica, quindi un'operazione che supera il limite fa fallire il test.
+
 ## Collegare Firebase (piano Spark, gratuito)
 
 1. Crea un progetto su https://console.firebase.google.com (piano Spark).
