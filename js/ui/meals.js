@@ -51,7 +51,7 @@ export function mount(root, ctx) {
     }
     editorBox.append(
       h('p', null, `Proponi 2 o 3 posti vicino a ${k.near}, entro ${CONFIG.mealMaxMin} minuti di guida dall'ultima tappa. ${kind === 'cena' ? 'Pensa anche al rientro a Tirana. ' : ''}Le note non devono svelare le tue tappe.`),
-      h('p', { class: 'hint' }, `Gli altri le vedono da ${opensLabel(id)}. Se modifichi le proposte i voti ripartono da zero.`));
+      h('p', { class: 'hint' }, mealIsOpen(ctx, id) ? 'Gli altri le vedono già: se le modifichi, i voti ripartono da zero.' : `Gli altri le vedono da ${opensLabel(id)}. Se modifichi le proposte i voti ripartono da zero.`));
     if (!lastStop) editorBox.append(h('p', { class: 'hint' }, 'Salva prima il piano nella scheda Tappe: così posso avvisarti se un posto è troppo lontano dall\'ultima tappa.'));
 
     draft.forEach((p, i) => {
@@ -148,12 +148,13 @@ export function mount(root, ctx) {
         o.note ? h('p', { class: 'tl-note' }, o.note) : null,
         h('a', { class: 'link', href: mapLink(o), target: '_blank', rel: 'noopener' }, icon('MapPin', { size: 14 }), 'Apri sulla mappa')),
       h('div', { class: 'meal-opt-vote' },
-        h('span', { class: 'meal-count', 'aria-label': `${t.counts[i]} voti` }, h('b', null, t.counts[i]), t.counts[i] === 1 ? ' voto' : ' voti'),
-        h('button', { class: `btn btn--sm ${myVote === i ? 'btn--primary' : 'btn--secondary'}`, type: 'button', 'aria-pressed': String(myVote === i),
+        h('span', { class: 'meal-count' }, h('b', null, t.counts[i]), t.counts[i] === 1 ? ' voto' : ' voti'),
+        h('button', { class: `btn btn--sm ${myVote === i ? 'btn--primary' : 'btn--secondary'}`, type: 'button', 'aria-pressed': String(myVote === i), 'aria-label': `Vota ${o.name}`, 'data-vote': `${id}:${i}`,
           onclick: async (e) => {
             e.currentTarget.disabled = true;
             try { await ctx.store.voteMeal(ctx.code, id, ctx.seat, i); } catch (err) { toast(err.message || 'Non puoi votare ora.', { icon: 'CircleAlert', error: true }); }
             renderCards();
+            cardsBox.querySelector(`[data-vote="${id}:${i}"]`)?.focus();
           } }, myVote === i ? 'Il tuo voto' : 'Voto questo')));
   }
 

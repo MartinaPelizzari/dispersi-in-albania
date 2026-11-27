@@ -10,7 +10,9 @@ export const mealIsOpen = (ctx, id) => Object.keys(ctx.state.trip.votes || {}).l
 export function mealWinner(meal) {
   if (!meal?.options) return null;
   const { winner } = tallyMeal(meal.votes, meal.options.length);
-  return winner == null ? null : meal.options[winner];
+  if (winner == null) return null;
+  // final: hanno votato tutti e 4, altrimenti è solo il più votato finora
+  return { ...meal.options[winner], final: tallyMeal(meal.votes, meal.options.length).total === 4 };
 }
 
 export function mealWatcher(ctx, ids, onChange) {
@@ -30,7 +32,13 @@ export function mealWatcher(ctx, ids, onChange) {
       if (readable(id)) {
         if (!subs.has(id)) {
           subs.set(id, null); // il segnaposto evita di riabbonarsi se la risposta arriva subito (demo)
-          const un = ctx.store.watchMeal(ctx.code, id, (r) => { if (!dead) { data[id] = r; onChange(); } }, ctx.seat);
+          const un = ctx.store.watchMeal(ctx.code, id, (r) => {
+            if (dead) return;
+            data[id] = r;
+            onChange();
+            // Lettura negata ma attesa aperta (orologio del telefono avanti rispetto al server): riprova tra poco
+            if (r?.secret) { subs.get(id)?.(); subs.delete(id); setTimeout(() => { if (!dead) { sync(); onChange(); } }, 45000); }
+          }, ctx.seat);
           if (subs.has(id)) subs.set(id, un); else un();
         }
       } else {

@@ -125,7 +125,7 @@ export function mount(root, ctx) {
         h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: () => ctx.go('/chat') }, icon('Sparkles', { size: 16 }), 'Chiedi all\'AI')));
     } else {
       const first = m.part === 'B'
-        ? (lunch ? `Parti alle ${fmtHM(B_START)} dal pranzo: ${lunch.name}` : m.ho ? `Parti alle ${fmtHM(B_START)} dall'area di ${m.ho.label}, dove finisce la mattina` : `Parti alle ${fmtHM(B_START)} (da Tirana, finché la mattina non indica dove finisce)`)
+        ? (lunch ? `Parti alle ${fmtHM(B_START)} dal pranzo${lunch.final ? '' : ' più votato finora'}: ${lunch.name}` : m.ho ? `Parti alle ${fmtHM(B_START)} dall'area di ${m.ho.label}, dove finisce la mattina` : `Parti alle ${fmtHM(B_START)} (da Tirana, finché la mattina non indica dove finisce)`)
         : (m.scheduled ? `Parti da Tirana alle ${fmtHM(A_START)}` : 'Partenza: da Tirana (mattina) o dal posto del pranzo (pomeriggio)');
       const last = m.part === 'A' ? `Fine turno, ${fmtHM(A_END)}: pranzo insieme lì vicino` : m.part === 'B' ? `Fine turno, ${fmtHM(B_END)}: cena e serata insieme` : 'Fine del piano: l\'app deciderà il turno';
       let fresh = null;

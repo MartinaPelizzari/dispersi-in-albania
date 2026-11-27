@@ -76,8 +76,8 @@ export function mealPrompt(ctx, kind) {
   const day = ctx.meal ? DAYS[ctx.meal.day] : 'il giorno del suo turno';
   const what = kind === 'pranzo' ? `il pranzo (${fmtHM(tiranaMinutes(CONFIG.shifts.satA.end))}-${fmtHM(tiranaMinutes(CONFIG.shifts.satB.start))}) di ${day}` : `la cena e la serata (dalle ${fmtHM(tiranaMinutes(CONFIG.shifts.satB.end))}) di ${day}`;
   const from = ctx.lastStop
-    ? `l'ultima tappa del piano, ${ctx.lastStop.name} (${ctx.lastStop.lat}, ${ctx.lastStop.lng})`
-    : `Tirana (${CONFIG.center.lat}, ${CONFIG.center.lng}), perché non c'è ancora un piano salvato`;
-  return `Proponi 3 posti reali per ${what}, tutti entro ${CONFIG.mealMaxMin} minuti di guida da ${from}. I posti devono essere vari tra loro (cucina, atmosfera o prezzo diversi) e adatti a 4 amici. ${kind === 'cena' ? 'Considera anche il rientro a Tirana a fine serata. ' : 'Dopo pranzo si riparte alle ${fmtHM(tiranaMinutes(CONFIG.shifts.satB.start))}, quindi niente posti che richiedono più di un\'ora e mezza. '}Nome del luogo reale, coordinate (lat, lng) precise in Albania e una nota breve (massimo 120 caratteri) su cosa lo rende adatto. Le note non devono svelare le tappe del piano né nominarle: gli altri giocatori leggono le proposte.
+    ? `dall'ultima tappa del piano, ${ctx.lastStop.name} (${ctx.lastStop.lat}, ${ctx.lastStop.lng})`
+    : `da Tirana (${CONFIG.center.lat}, ${CONFIG.center.lng}), perché non c'è ancora un piano salvato`;
+  return `Proponi 3 posti reali per ${what}, tutti entro ${CONFIG.mealMaxMin} minuti di guida ${from}. I posti devono essere vari tra loro (cucina, atmosfera o prezzo diversi) e adatti a 4 amici. ${kind === 'cena' ? 'Considera anche il rientro a Tirana a fine serata. ' : `Dopo pranzo si riparte alle ${fmtHM(tiranaMinutes(CONFIG.shifts.satB.start))}, quindi niente posti che richiedono più di un'ora e mezza. `}Nome del luogo reale, coordinate (lat, lng) precise in Albania e una nota breve (massimo 120 caratteri) su cosa lo rende adatto. Le note non devono svelare le tappe del piano né nominarle: gli altri giocatori leggono le proposte.
 Rispondi solo con JSON: {"options": [{"name": string, "lat": number, "lng": number, "note": string}]}.`;
 }

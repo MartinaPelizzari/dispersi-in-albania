@@ -40,7 +40,7 @@ export function mount(root, ctx) {
     } else if (part === 'A') {
       rules.push(`Finisci entro le ${fmtHM(A_END)} vicino a un posto adatto al pranzo e a non più di ${CONFIG.handoffMaxMin} minuti di guida da Tirana, così chi guida dopo di te può partire in qualunque direzione.`);
       rules.push('Salva il piano: l\'app comunica a chi ha il pomeriggio solo dove finisce la tua mattina, in modo approssimato.');
-      rules.push('Dopo il turno, proponi 2 o 3 posti per il pranzo (scheda Pasti): gli altri votano.');
+      rules.push('Entro la fine del turno proponi 2 o 3 posti per il pranzo (scheda Pasti): gli altri votano.');
     } else {
       rules.push(`Parti alle ${fmtHM(B_START)} dal posto del pranzo e finisci entro le ${fmtHM(B_END)}. Cena e serata si decidono insieme${day === 'sat' ? ', e si dorme a Tirana' : ' (è l\'ultima sera, poi si rientra a Tirana)'}.`);
       rules.push('Proponi 2 o 3 posti per la cena e la serata (scheda Pasti): gli altri votano. Pensa anche al rientro a Tirana.');
