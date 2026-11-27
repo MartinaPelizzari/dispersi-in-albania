@@ -1,7 +1,7 @@
 // Sala d'attesa, estrazione e animazione di sorteggio (carte che si girano).
 import { SEATS } from '../logic.js';
 import { ZONES } from '../zone.js';
-import { h, clear, icon, logo, avatar } from './dom.js';
+import { h, clear, icon, logo, avatar, ask } from './dom.js';
 
 const seenKey = (code, seat) => `dispersi:seen-draw:${code}:${seat}`;
 const seen = (code, seat) => { try { return localStorage.getItem(seenKey(code, seat)) === '1'; } catch { return false; } };
@@ -36,7 +36,7 @@ export function mount(root, ctx) {
       h('p', { class: 'note center', role: 'status' }, `${joined} su 4 a bordo${joined < 4 ? `. ${missing}.` : ''}`),
       msg, btn,
       h('button', { class: 'btn btn--ghost btn--block', type: 'button', onclick: async () => {
-        if (!confirm('Liberare il tuo posto e tornare alla scelta del nome?')) return;
+        if (!await ask('Liberare il tuo posto e tornare alla scelta del nome?', { ok: 'Libera il posto', danger: true })) return;
         try { await ctx.release(); } catch (e) { msg.textContent = `Non riesco a liberare il posto: ${e.message}`; }
       } }, 'Non sono io, cambia posto'),
     ];

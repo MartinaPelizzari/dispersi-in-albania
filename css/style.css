@@ -963,3 +963,13 @@ svg.spin { animation: spin 1s linear infinite; }
   .status, .zone-tag, .alert, .stamp, .btn { border: 1px solid CanvasText; }
   .tabbtn[aria-current="page"] { outline: 2px solid Highlight; }
 }
+
+/* Conferma dentro la pagina (sostituisce confirm() del browser) */
+.ask {
+  width: min(400px, calc(100vw - 32px)); padding: var(--s-5); border: 0; border-radius: var(--r-lg);
+  background: var(--surface); color: var(--ink); box-shadow: var(--sh-2);
+}
+.ask::backdrop { background: rgb(13 16 21 / .55); }
+.ask p { margin: 0 0 var(--s-5); font-size: 1.05rem; line-height: 1.45; }
+.ask-actions { display: flex; gap: var(--s-3); justify-content: flex-end; flex-wrap: wrap; }
+.ask-actions .btn { flex: 1 1 auto; }

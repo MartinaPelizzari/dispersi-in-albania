@@ -94,6 +94,21 @@ export function toast(text, { icon: ic = 'Check', error = false } = {}) {
   }, 2600);
 }
 
+// Conferma dentro la pagina: confirm() del browser è bloccato in alcune app (pannelli, browser di WhatsApp o Instagram)
+export function ask(text, { ok = 'Conferma', cancel = 'Annulla', danger = false } = {}) {
+  return new Promise((resolve) => {
+    const dlg = h('dialog', { class: 'ask', 'aria-label': text });
+    const done = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    dlg.append(h('p', null, text), h('div', { class: 'ask-actions' },
+      h('button', { class: 'btn btn--secondary', type: 'button', onclick: () => done(false) }, cancel),
+      h('button', { class: `btn ${danger ? 'btn--danger' : 'btn--primary'}`, type: 'button', onclick: () => done(true) }, ok)));
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(false); });
+    document.body.append(dlg);
+    dlg.showModal();
+    dlg.querySelector('.btn--primary, .btn--danger').focus();
+  });
+}
+
 // Biglietto con il codice del viaggio
 export function ticket(code) {
   return h('div', { class: 'ticket' },

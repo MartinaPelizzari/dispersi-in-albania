@@ -1,7 +1,7 @@
 // Ingresso: il viaggio è uno solo, con 4 persone fisse. "Chi sei?", poi PIN (nuovo, ripetuto, oppure quello già scelto).
 import { CONFIG, DEMO } from '../config.js';
 import { SEATS } from '../logic.js';
-import { h, clear, icon, logo, avatar } from './dom.js';
+import { h, clear, icon, logo, avatar, ask } from './dom.js';
 
 export function mount(root, ctx) {
   const view = h('div', { class: 'stack' });
@@ -16,8 +16,8 @@ export function mount(root, ctx) {
     h('p', null, 'Quattro amici, un\'auto, due giorni a Tirana. Ognuno pesca una fetta e prepara in segreto la sua avventura: il turno lo decide l\'app e gli altri scoprono i piani solo quando tocca a te.'),
     h('div', { class: 'mission-meta' }, h('span', { class: 'meta-pill' }, icon('CalendarDays', { size: 16 }), '5-6 dicembre 2026, Tirana')));
   // In demo i posti occupati da prove precedenti si liberano svuotando i dati locali
-  const resetDemo = () => {
-    if (!confirm('Ricominciare la demo da zero? Spariscono persone, PIN, fette e piani salvati su questo dispositivo.')) return;
+  const resetDemo = async () => {
+    if (!await ask('Ricominciare la demo da zero? Spariscono persone, PIN, fette e piani salvati su questo dispositivo.', { ok: 'Ricomincia', danger: true })) return;
     try {
       for (const k of Object.keys(localStorage)) {
         if (/^(dispersi-demo:|dispersi:)/.test(k) && k !== 'dispersi-demo:version') localStorage.removeItem(k);
@@ -25,9 +25,9 @@ export function mount(root, ctx) {
     } catch { /* niente */ }
     location.reload();
   };
-  const demoNote = DEMO ? h('div', { class: 'alert alert--info stack', role: 'note' },
-    h('p', null, 'Modalità demo: i dati restano su questo dispositivo e l\'AI è simulata.'),
-    h('button', { class: 'btn btn--secondary', type: 'button', onclick: resetDemo }, 'Ricomincia la demo da zero')) : null;
+  const demoNote = DEMO ? h('div', { class: 'stack' },
+    h('p', { class: 'alert alert--info', role: 'note' }, 'Modalità demo: i dati restano su questo dispositivo e l\'AI è simulata.'),
+    h('button', { class: 'btn btn--secondary btn--block', type: 'button', onclick: resetDemo }, icon('RotateCcw', { size: 18 }), 'Ricomincia la demo da zero')) : null;
   const form = h('div', { class: 'entry-form' });
   view.append(h('div', { class: 'entry' }, h('div', { class: 'entry-side' }, hero, demoNote), form));
 
@@ -59,10 +59,10 @@ export function mount(root, ctx) {
       }))));
   }
 
-  function choose(s) {
+  async function choose(s) {
     const name = info.names[SEATS.indexOf(s)];
     const taken = !!info.seats[s];
-    if (!taken && !confirm(`Sei davvero ${name}? Una volta scelto il posto, solo tu potrai rientrare con il PIN.`)) return;
+    if (!taken && !await ask(`Sei davvero ${name}? Una volta scelto il posto, solo tu potrai rientrare con il PIN.`, { ok: `Sì, sono ${name}` })) return;
     chosen = s;
     pinForm(s, name, taken);
   }
