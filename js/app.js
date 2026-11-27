@@ -9,12 +9,13 @@ import * as join from './ui/join.js';
 import * as lobby from './ui/lobby.js';
 import * as mission from './ui/mission.js';
 import * as editor from './ui/editor.js';
+import * as meals from './ui/meals.js';
 import * as chat from './ui/chat.js';
 import * as reveal from './ui/reveal.js';
 
-const views = { '/': join, '/lobby': lobby, '/missione': mission, '/tappe': editor, '/chat': chat, '/rivela': reveal };
-const TABS = [['/missione', 'Missione', 'Compass'], ['/tappe', 'Tappe', 'Route'], ['/chat', 'Chat AI', 'Sparkles'], ['/rivela', 'Rivela', 'Eye']];
-const VIEW_NAMES = { '/': 'ingresso', '/lobby': 'lobby', '/missione': 'missione', '/tappe': 'tappe', '/chat': 'chat', '/rivela': 'rivela' };
+const views = { '/': join, '/lobby': lobby, '/missione': mission, '/tappe': editor, '/pasti': meals, '/chat': chat, '/rivela': reveal };
+const TABS = [['/missione', 'Missione', 'Compass'], ['/tappe', 'Tappe', 'Route'], ['/pasti', 'Pasti', 'Utensils'], ['/chat', 'Chat AI', 'Sparkles'], ['/rivela', 'Rivela', 'Eye']];
+const VIEW_NAMES = { '/': 'ingresso', '/lobby': 'lobby', '/missione': 'missione', '/tappe': 'tappe', '/pasti': 'pasti', '/chat': 'chat', '/rivela': 'rivela' };
 
 const top = document.getElementById('top');
 const main = document.getElementById('main');
@@ -32,8 +33,11 @@ const ctx = {
     const day = shift ? shiftDay(shift) : null;
     let stops = [];
     try { stops = (await store.getPlan(ctx.code, ctx.seat, ctx.seat)).plan?.stops || []; } catch { /* senza tappe salvate si va avanti */ }
+    const lastStop = stops.at(-1) ? { name: stops.at(-1).name, lat: stops.at(-1).lat, lng: stops.at(-1).lng } : null;
+    // pasto da proporre: pranzo per chi ha la mattina, cena e serata per chi ha il pomeriggio
+    const meal = shift ? { id: `${day}-${shiftPart(shift) === 'A' ? 'pranzo' : 'cena'}`, kind: shiftPart(shift) === 'A' ? 'pranzo' : 'cena', day } : null;
     return {
-      zone: mine.zone, shiftKey: shift, shift: shift ? st.trip.shifts[shift] : null,
+      zone: mine.zone, shiftKey: shift, shift: shift ? st.trip.shifts[shift] : null, meal, lastStop,
       name: st.trip.names[SEATS.indexOf(ctx.seat)],
       handoff: shift && shiftPart(shift) === 'B' && st.handoffs?.[day]?.label !== 'Nessun piano' ? st.handoffs?.[day] || null : null,
       stops,

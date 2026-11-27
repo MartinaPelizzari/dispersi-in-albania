@@ -1,7 +1,7 @@
 // Backend AI con Firebase AI Logic (Gemini Developer API). Nessuna chiave nel codice.
 import { CONFIG } from './config.js';
 import { getFirebaseApp } from './firebase-app.js';
-import { systemPrompt, planPrompt } from './prompts.js';
+import { systemPrompt, planPrompt, mealPrompt } from './prompts.js';
 
 let ai;
 async function model(ctx, generationConfig) {
@@ -55,4 +55,19 @@ export async function generatePlan(ctx) {
   const res = await m.generateContent(planPrompt(ctx));
   const out = JSON.parse(res.response.text());
   return { summary: out.summary || '', stops: Array.isArray(out.stops) ? out.stops : [] };
+}
+
+export async function generateMeals(ctx, kind) {
+  const { Schema } = await import('firebase/ai');
+  const responseSchema = Schema.object({
+    properties: {
+      options: Schema.array({
+        items: Schema.object({ properties: { name: Schema.string(), lat: Schema.number(), lng: Schema.number(), note: Schema.string() } }),
+      }),
+    },
+  });
+  const m = await model(ctx, { responseMimeType: 'application/json', responseSchema });
+  const res = await m.generateContent(mealPrompt(ctx, kind));
+  const out = JSON.parse(res.response.text());
+  return { options: Array.isArray(out.options) ? out.options : [] };
 }

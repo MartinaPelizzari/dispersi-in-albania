@@ -249,7 +249,7 @@ svg.icon { flex: none; width: 20px; height: 20px; }
 
 nav#tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s-1);
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s-1);
   padding: var(--s-1) var(--s-2) calc(var(--s-1) + var(--safe-b));
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
@@ -280,7 +280,7 @@ nav#tabs[hidden] { display: none; }
   body.has-tabs { padding-bottom: var(--s-10); }
   nav#tabs {
     top: var(--safe-t); bottom: auto; left: 50%; right: auto; transform: translateX(-50%);
-    height: var(--appbar-h); padding: 0; grid-template-columns: repeat(4, auto); align-items: center;
+    height: var(--appbar-h); padding: 0; grid-template-columns: repeat(5, auto); align-items: center;
     background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   .tabbtn { grid-auto-flow: column; gap: var(--s-2); min-height: 40px; padding: 0 var(--s-4); font-size: var(--fs-sm); }
@@ -1003,3 +1003,26 @@ svg.spin { animation: spin 1s linear infinite; }
   .savebar { position: static; }
   html { scroll-padding-top: var(--s-4); }
 }
+
+/* Pasti: proposte di pranzo e cena, voto */
+.meal-day { margin-top: var(--s-3); font-size: var(--fs-h3); }
+.meal-card .card-head > div { min-width: 0; }
+.meal-card h3 { margin: 0; }
+.meal-pick { padding: var(--s-3); border-radius: var(--r-md); background: var(--surface-2); }
+.meal-pick .row.between > div { min-width: 0; }
+.meal-opts { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.meal-opt {
+  display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4);
+  border: 1.5px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+}
+.meal-opt.is-winner { border-color: var(--ok); background: var(--ok-soft); }
+.meal-opt.is-mine:not(.is-winner) { border-color: var(--brand); }
+.meal-opt-main { display: grid; gap: var(--s-1); min-width: 0; }
+.meal-opt-main .row.between { gap: var(--s-2); flex-wrap: wrap; }
+.meal-opt .link { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-sm); }
+.meal-opt-vote { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.meal-count { font-size: var(--fs-sm); color: var(--ink-2); }
+.meal-count b { font: 700 1.125rem/1 var(--font-mono); color: var(--ink); }
+.day-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-3); }
+.day-rows li { display: grid; gap: 2px; }
+.day-rows li + li { padding-top: var(--s-3); border-top: 1px solid var(--line); }

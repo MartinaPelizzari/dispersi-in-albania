@@ -1,7 +1,8 @@
 // Riepilogo e rivelazione: fetta, turno e piano di un altro compaiono solo quando sono rivelati
 // (inizio del suo turno, oppure voto unanime). Prima il client non ha nessun dato: la lettura è negata dalle regole.
 import { now } from '../clock.js';
-import { SEATS } from '../logic.js';
+import { SEATS, MEAL_IDS, tallyMeal } from '../logic.js';
+import { mealWatcher, mealIsOpen } from './meal-watch.js';
 import { ZONES } from '../zone.js';
 import { h, clear, SHIFT_NAMES, hours, levelBadge, icon, avatar, zoneTag } from './dom.js';
 import { TAG_LABELS } from '../logic.js';
@@ -16,6 +17,7 @@ export function mount(root, ctx) {
   let mapKey = '';
   let timer;
   let votesKey = '';
+  const watcher = mealWatcher(ctx, MEAL_IDS, () => render()); // pranzi e cene vincitori, solo quando le regole li aprono
   const mapEl = h('div', { class: 'map map--tall', role: 'img', 'aria-label': 'Mappa degli itinerari' }); // resta lo stesso nodo tra i render
 
   // Legge la carta (e il piano) di un posto: se non è rivelato la lettura è negata e resta "segreto"
@@ -45,6 +47,7 @@ export function mount(root, ctx) {
     const iVoted = !!st.trip.votes?.[ctx.seat];
     const cards = [];
     const items = [];
+    const byShift = {}; // turno -> { name, zone, stops } per chi è già rivelato
     let open = 0;
     for (const s of SEATS) {
       const i = SEATS.indexOf(s);
@@ -58,6 +61,7 @@ export function mount(root, ctx) {
       const sh = sl ? st.trip.shifts[sl.shift] : null;
       const p = a ? x.plan : null;
       const stops = p?.plan?.stops || [];
+      if (sl) byShift[sl.shift] = { name: st.trip.names[i], zone: a.zone, stops };
       if (stops.length) items.push({ label: `${st.trip.names[i]}${sl ? `: ${SHIFT_NAMES[sl.shift]}` : ''}`, zone: a.zone, stops });
       const head = h('div', { class: 'person-card-head' }, avatar(st.trip.names[i]), h('h2', null, st.trip.names[i], s === ctx.seat ? ' (tu)' : ''));
       if (!a) {
@@ -78,6 +82,25 @@ export function mount(root, ctx) {
               h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
               h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.tag ? h('p', { class: 'tl-clock' }, TAG_LABELS[y.tag] || '') : null, y.note ? h('p', { class: 'tl-note' }, y.note) : null))))));
     }
+    // Vista d'insieme per giorno: mattina, pranzo vincitore, pomeriggio, cena vincitrice
+    const mealLine = (id) => {
+      if (!mealIsOpen(ctx, id)) return 'Segreto fino alle 09:00';
+      const d = watcher.data[id];
+      if (!d) return 'Carico...';
+      if (!d.meal) return 'Nessuna proposta';
+      const t = tallyMeal(d.meal.votes, d.meal.options.length);
+      return t.winner == null ? `Nessun voto ancora (${d.meal.options.length} proposte)` : `${d.meal.options[t.winner].name} (${t.counts[t.winner]} ${t.counts[t.winner] === 1 ? 'voto' : 'voti'})`;
+    };
+    const shiftLine = (key) => {
+      const x = byShift[key];
+      if (!x) return h('span', { class: 'hint' }, 'Segreto');
+      return h('span', null, `${x.name}, ${ZONES[x.zone].name}`, x.stops.length ? ` · ${x.stops.map((y) => y.name).join(', ')}` : '');
+    };
+    const dayCards = !st.slot ? [] : [['sat', 'Sabato'], ['sun', 'Domenica']].map(([day, label]) => h('section', { class: 'card stack' },
+      h('h2', null, label),
+      h('ol', { class: 'day-rows' },
+        [['Mattina', shiftLine(`${day}A`)], ['Pranzo', mealLine(`${day}-pranzo`)], ['Pomeriggio', shiftLine(`${day}B`)], ['Cena e serata', mealLine(`${day}-cena`)]]
+          .map(([t, v]) => h('li', null, h('span', { class: 'eyebrow' }, t), h('span', null, v))))));
     const all = open === 4;
     const voters = SEATS.map((v) => avatar(st.trip.names[SEATS.indexOf(v)], votes.includes(v) ? 'is-voted' : ''));
     const voteCard = all ? null : h('section', { class: 'card vote' },
@@ -92,6 +115,7 @@ export function mount(root, ctx) {
         h('h1', null, all ? 'Il viaggio, tutto insieme' : 'Rivelazione'),
         h('p', { class: 'hint' }, all ? 'Ecco gli itinerari di tutti.' : 'Fetta, turno e piano degli altri si aprono quando inizia il turno di chi li ha. Oppure, quando lo decidete tutti e 4, "rivela tutto".')),
       all ? mapCard : voteCard,
+      ...dayCards,
       h('div', { class: 'people' }, cards),
       all ? null : mapCard].filter(Boolean));
     // la mappa si ridisegna solo se cambiano gli itinerari visibili
@@ -102,6 +126,7 @@ export function mount(root, ctx) {
   }
 
   render();
+  watcher.sync();
   timer = setInterval(render, 30000); // un piano può sbloccarsi mentre la pagina è aperta
-  return { update: render, destroy() { clearInterval(timer); map?.remove(); } };
+  return { update() { watcher.sync(); render(); }, destroy() { clearInterval(timer); watcher.destroy(); map?.remove(); } };
 }

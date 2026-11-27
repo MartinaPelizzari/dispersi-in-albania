@@ -1,5 +1,5 @@
 // Livello di astrazione dell'AI. Backend: 'firebase' (Firebase AI Logic) | 'mock' (demo).
-// Per passare a un proxy (es. Cloudflare Worker): crea js/ai-proxy.js con le stesse funzioni chat e generatePlan,
+// Per passare a un proxy (es. Cloudflare Worker): crea js/ai-proxy.js con le stesse funzioni chat, generatePlan e generateMeals,
 // imposta CONFIG.aiBackend = 'proxy' e aggiungi il caso qui sotto.
 import { CONFIG, DEMO } from './config.js';
 
@@ -19,6 +19,11 @@ export async function chat(history, ctx) {
 // -> { summary, stops: [{ name, lat, lng, time, note }] }
 export async function generatePlan(ctx) {
   return (await backend()).generatePlan(ctx);
+}
+
+// kind: 'pranzo' | 'cena' -> { options: [{ name, lat, lng, note }] }
+export async function generateMeals(ctx, kind) {
+  return (await backend()).generateMeals(ctx, kind);
 }
 
 export function explainAiError(e) {

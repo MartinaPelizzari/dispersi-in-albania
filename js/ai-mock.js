@@ -17,7 +17,7 @@ export async function chat(history, ctx) {
   const fmt = (list) => list.slice(0, 3).map((p) => `${p.name} (circa ${fromTirana(p)} min da Tirana): ${p.desc}`).join('\n');
   let body;
   if (/mangi|pranzo|cena|ristorant|cibo|trattoria/.test(q)) {
-    body = `Per mangiare nella fetta ${z.name} punta sul locale, senza cercare l'indirizzo perfetto: tave kosi, fërgesë, byrek e, vicino al mare, pesce alla griglia. Ti consiglio di decidere il posto per il pranzo o la cena in base a dove sei alle 13:00 o alle 20:00, e di verificare gli orari prima.`;
+    body = `Per mangiare nella fetta ${z.name} punta sul locale, senza cercare l'indirizzo perfetto: tave kosi, fërgesë, byrek e, vicino al mare, pesce alla griglia. Il pranzo e la cena non vanno nel piano: li decidete insieme nella scheda Pasti, con i posti proposti da chi ha il turno prima. Verifica sempre gli orari.`;
   } else if (/mare|spiagg|costa/.test(q)) {
     const m = by('mare');
     body = m.length ? `Per il mare nella fetta ${z.name}:\n${fmt(m)}` : `La fetta ${z.name} non ha costa. Per il mare servirebbe la fetta Ovest o Nord: qui meglio puntare su altro.`;
@@ -37,17 +37,29 @@ export async function chat(history, ctx) {
 
 export async function generatePlan(ctx) {
   await sleep(900);
-  // Piano senza orari: tappe vicine tra loro, partendo dal punto più vicino a Tirana; la sosta a metà è il pasto
+  // Piano senza orari né pasti: 3 tappe vicine tra loro, partendo dal punto più vicino a Tirana
   let pos = CONFIG.center;
   const left = [...placesOf(ctx.zone)];
   const stops = [];
-  while (stops.length < 4 && left.length) {
+  while (stops.length < 3 && left.length) {
     left.sort((a, b) => haversine(pos, a) - haversine(pos, b));
     const p = left.shift();
-    const meal = stops.length === 2;
-    const tag = meal ? 'pasto' : (p.tag === 'natura' || p.tag === 'mare' || p.tag === 'storia' ? 'luce' : '');
-    stops.push({ name: p.name, lat: p.lat, lng: p.lng, dur: meal ? 60 : 75, tag, note: meal ? `Pranzo o cena nei dintorni. ${p.desc}` : p.desc });
+    const tag = p.tag === 'natura' || p.tag === 'mare' || p.tag === 'storia' ? 'luce' : '';
+    stops.push({ name: p.name, lat: p.lat, lng: p.lng, dur: 60, tag, note: p.desc });
     pos = p;
   }
-  return { summary: 'Piano simulato (demo): tappe vicine tra loro, scelte dai luoghi curati della fetta, senza orari.', stops };
+  return { summary: 'Piano simulato (demo): tappe vicine tra loro, scelte dai luoghi curati della fetta, senza orari e senza pasti.', stops };
+}
+
+// Posti per pranzo o cena: i luoghi curati della fetta più vicini all'ultima tappa (o a Tirana)
+export async function generateMeals(ctx, kind) {
+  await sleep(700);
+  const from = ctx.lastStop || CONFIG.center;
+  const near = [...placesOf(ctx.zone)].sort((a, b) => haversine(from, a) - haversine(from, b)).slice(0, 3);
+  return {
+    options: near.map((p) => ({
+      name: `${p.name} (simulato)`.slice(0, 60), lat: p.lat, lng: p.lng,
+      note: `${kind === 'pranzo' ? 'Pranzo' : 'Cena'} ${driveMin(from, p) < 5 ? 'proprio lì vicino' : `a circa ${driveMin(from, p)} minuti di guida`}. Proposta simulata.`,
+    })),
+  };
 }
