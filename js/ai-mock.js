@@ -17,7 +17,7 @@ export async function chat(history, ctx) {
   const fmt = (list) => list.slice(0, 3).map((p) => `${p.name} (circa ${fromTirana(p)} min da Tirana): ${p.desc}`).join('\n');
   let body;
   if (/mangi|pranzo|cena|ristorant|cibo|trattoria/.test(q)) {
-    body = `Per mangiare nella fetta ${z.name} punta sul locale, senza cercare l'indirizzo perfetto: tave kosi, fërgesë, byrek e, vicino al mare, pesce alla griglia. Il pranzo e la cena non vanno nel piano: li decidete insieme nella scheda Pasti, con i posti proposti da chi ha il turno prima. Verifica sempre gli orari.`;
+    body = `Per mangiare nella fetta ${z.name} punta sul locale, senza cercare l'indirizzo perfetto: tave kosi, fërgesë, byrek e, vicino al mare, pesce alla griglia. Il pranzo e la cena non vanno nel piano: li decidete insieme nella scheda Pasti, con i posti proposti da chi ha il turno prima. Verifica sempre gli orari.${ctx.meal ? ` A te tocca proporre ${ctx.meal.kind === 'pranzo' ? 'il pranzo' : 'la cena'} del ${ctx.meal.day === 'sat' ? 'sabato' : 'domenica'}: apri la scheda Pasti e inserisci 2 o 3 posti (o chiedimi 3 proposte lì).` : ''}`;
   } else if (/mare|spiagg|costa/.test(q)) {
     const m = by('mare');
     body = m.length ? `Per il mare nella fetta ${z.name}:\n${fmt(m)}` : `La fetta ${z.name} non ha costa. Per il mare servirebbe la fetta Ovest o Nord: qui meglio puntare su altro.`;

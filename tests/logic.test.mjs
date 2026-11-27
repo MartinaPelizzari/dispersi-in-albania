@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawAssignments, canReadAssign, canReadPlan, canReadSlot, canReadSummary, canReadHandoff, validAssignments, validSlots, scheduleShifts, scheduleCost, planTimeline, planSummary, durationWarnings, cellOf, cellPoint, roundHandoff, checkConstraints, windowWarnings, pinHash, SEATS, shiftDay, LIMIT_A, LIMIT_B, EVENING_FROM, TAGS, MEAL_IDS, mealAuthorShift, mealOpenShift, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, tallyMeal, mealDistanceWarning, estDrive } from '../js/logic.js';
+import { A_START, A_END, B_START, B_END, drawAssignments, canReadAssign, canReadPlan, canReadSlot, canReadSummary, canReadHandoff, validAssignments, validSlots, scheduleShifts, scheduleCost, planTimeline, planSummary, durationWarnings, cellOf, cellPoint, roundHandoff, checkConstraints, windowWarnings, pinHash, SEATS, shiftDay, LIMIT_A, LIMIT_B, EVENING_FROM, TAGS, MEAL_IDS, mealAuthorShift, mealOpenShift, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, tallyMeal, mealDistanceWarning, estDrive } from '../js/logic.js';
 import { CONFIG } from '../js/config.js';
 
 test('estrazione: solo le fette, una permutazione di 4 fette sui 4 posti', () => {
@@ -19,23 +19,25 @@ test('estrazione: con rng fisso è deterministica, con rng diversi varia', () =>
   assert.ok(set.size > 5);
 });
 
-test('roundHandoff: cella 0,05 come interi, km a 5, minuti a 10, ora a 10 minuti tra 10:00 e 13:50', () => {
+test('roundHandoff: cella 0,05 come interi, km a 5, minuti a 10, ora a 10 minuti tra 10:00 e 13:20', () => {
   const h = roundHandoff({ lat: 40.7058, lng: 19.9522, km: 69.2, min: 87, endMin: 12 * 60 + 33 });
   assert.deepEqual(h, { end: '12:30', cellLat: 814, cellLng: 399, km: 70, min: 90, late: false });
   assert.ok(Number.isInteger(h.cellLat) && Number.isInteger(h.cellLng));
-  assert.match(h.end, /^1[0-3]:[0-5]0$/);
+  assert.match(h.end, /^(1[0-2]:[0-5]0|13:[0-2]0)$/);
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 0, min: 4, endMin: 8 * 60 }).end, '10:00');
-  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 17 * 60 }).end, '13:50');
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 17 * 60 }).end, '13:20');
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 17 * 60 }).late, true);
-  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 + 26 }).end, '13:30');
-  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 + 26 }).late, false);
-  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 + 31 }).late, true);
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 + 16 }).end, '13:20');
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 }).late, false);
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 + 1 }).late, true);
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2.4, min: 4, endMin: 12 * 60 }).km, 0);
 });
 
 test('orari dei turni ricavati da CONFIG', () => {
-  assert.equal(LIMIT_A, 270);
+  assert.equal(LIMIT_A, 240);
   assert.equal(LIMIT_B, 240);
+  assert.equal(A_END - A_START, 240);
+  assert.equal(B_END - B_START, 240);
   assert.equal(EVENING_FROM, 16 * 60 + 30);
   assert.deepEqual(TAGS, ['luce', 'sera']);
 });
@@ -129,14 +131,15 @@ test('planSummary: celle intere, durata a 10, minuti per etichetta, un vecchio t
   assert.deepEqual(Object.keys(r).sort(), ['durMin', 'endCell', 'eveningMin', 'lightMin', 'startCell']);
 });
 
-test('durationWarnings: oltre 4 ore solo mattina, con la guida da Tirana oltre 4 ore e mezza nessun turno', () => {
-  assert.deepEqual(durationWarnings(200), []);
-  assert.deepEqual(durationWarnings(240), []);
-  assert.match(durationWarnings(260)[0], /solo di mattina/);
-  assert.match(durationWarnings(260)[0], /3-3,5/);
-  assert.deepEqual(durationWarnings(260, 10).length, 1);
-  assert.match(durationWarnings(260, 10)[0], /solo di mattina/);
-  assert.match(durationWarnings(260, 30)[0], /nessun turno/); // 30 + 260 > 270
+test('durationWarnings: viaggi compresi, ideale 3-3,5 ore, oltre 4 ore nessun turno', () => {
+  assert.deepEqual(durationWarnings(180), []);
+  assert.deepEqual(durationWarnings(150, 30), []); // 3 h in tutto
+  assert.deepEqual(durationWarnings(180, 30), []); // 3 h 30
+  assert.match(durationWarnings(190, 30)[0], /poco margine/); // 3 h 40
+  assert.match(durationWarnings(240)[0], /poco margine/); // 4 h: entra, ma stretto
+  assert.match(durationWarnings(220, 20)[0], /poco margine/);
+  assert.match(durationWarnings(240, 10)[0], /nessun turno/); // 4 h 10
+  assert.match(durationWarnings(240, 10)[0], /3-3,5/);
   assert.match(durationWarnings(300)[0], /nessun turno/);
 });
 
@@ -154,11 +157,14 @@ test('scheduleShifts: un piano con molte soste "serve luce" va al mattino', () =
   assert.ok(r.slots.s4.shift.endsWith('A'), `s4 è finito in ${r.slots.s4.shift}`);
 });
 
-test('scheduleShifts: un piano di 4h20 va al mattino (non entra nelle 4 ore del pomeriggio)', () => {
-  const sm = neutral();
-  sm.s1 = summ({ durMin: 260 });
-  const r = scheduleShifts(sm);
-  assert.ok(r.slots.s1.shift.endsWith('A'), `s1 è finito in ${r.slots.s1.shift}`);
+test('scheduleCost: la guida alla prima tappa conta nelle 4 ore, sia di A sia di B', () => {
+  const near = summ({ durMin: 200 });
+  const far = summ({ durMin: 200, startCell: cell(40.7, 19.95), endCell: near.endCell });
+  assert.ok(estDrive(CONFIG.center, cellPoint(far.startCell)) > 60);
+  const mk = (a, b) => ({ satA: a, satB: b, sunA: near, sunB: near });
+  const base = scheduleCost(mk(near, near));
+  assert.ok(scheduleCost(mk(far, near)) - base > 100 * 20); // A: 200 minuti più oltre 60 di guida sfora le 13:00
+  assert.ok(scheduleCost(mk(near, far)) - base > 100 * 20); // B: parte dal posto del pranzo, la guida conta
 });
 
 test('scheduleShifts: un piano "meglio di sera" va al pomeriggio', () => {
@@ -191,12 +197,12 @@ test('scheduleShifts: la guida tra fine A e inizio B conta (stesso giorno vicini
   assert.ok(Math.abs(best - r.cost) < 1e-6);
 });
 
-test('checkConstraints turno A: entro le 13:30 e a non più di handoffMaxMin minuti da Tirana', () => {
+test('checkConstraints turno A: entro le 13:00 e a non più di handoffMaxMin minuti da Tirana', () => {
   assert.equal(CONFIG.handoffMaxMin, 60);
-  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 30, driveMin: 60 }).ok, true);
-  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 30, driveMin: 61 }).ok, false);
-  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 40, driveMin: 30 }).ok, false);
-  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 40, driveMin: 90 }).warnings.length, 2);
+  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60, driveMin: 60 }).ok, true);
+  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60, driveMin: 61 }).ok, false);
+  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 10, driveMin: 30 }).ok, false);
+  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 10, driveMin: 90 }).warnings.length, 2);
   // il limite è parametrico e il messaggio non cita fette né turno B
   const r = checkConstraints({ kind: 'A', endMin: 13 * 60, driveMin: 45, cfg: { handoffMaxMin: 30 } });
   assert.equal(r.ok, false);
@@ -260,8 +266,8 @@ test('canReadMeal: l\'autore sempre, gli altri dalle 09:00 del giorno o con 4 vo
 
 test('canWriteMeal: solo l\'autore e prima della fine del suo turno', () => {
   const base = { slots: SLOTS, shifts: SH };
-  assert.equal(canWriteMeal({ ...base, viewer: 's1', id: 'sat-pranzo', now: T('2026-12-05T12:29:00Z') }), true);
-  assert.equal(canWriteMeal({ ...base, viewer: 's1', id: 'sat-pranzo', now: T('2026-12-05T12:30:00Z') }), false); // 13:30 a Tirana
+  assert.equal(canWriteMeal({ ...base, viewer: 's1', id: 'sat-pranzo', now: T('2026-12-05T11:59:00Z') }), true);
+  assert.equal(canWriteMeal({ ...base, viewer: 's1', id: 'sat-pranzo', now: T('2026-12-05T12:00:00Z') }), false); // 13:00 a Tirana
   assert.equal(canWriteMeal({ ...base, viewer: 's2', id: 'sat-pranzo', now: T('2026-12-01T00:00:00Z') }), false);
   assert.equal(canWriteMeal({ ...base, viewer: 's2', id: 'sat-cena', now: T('2026-12-05T17:59:00Z') }), true);
   assert.equal(canWriteMeal({ ...base, viewer: 's2', id: 'sat-cena', now: T('2026-12-05T18:00:00Z') }), false);
@@ -308,4 +314,11 @@ test('mealDistanceWarning: avviso oltre mealMaxMin di guida stimata dall\'ultima
   const w = mealDistanceWarning(last, OPT('Lontano', 40.7, 19.95));
   assert.match(w, /Lontano.*minuti di guida/);
   assert.equal(mealDistanceWarning(null, OPT()), null);
+});
+
+test('mealOfShift: pranzo per la mattina, cena per il pomeriggio, id invariati', async () => {
+  const { mealOfShift } = await import('../js/logic.js');
+  assert.deepEqual(mealOfShift('satA'), { id: 'sat-pranzo', kind: 'pranzo', day: 'sat', label: 'il pranzo di sabato' });
+  assert.equal(mealOfShift('sunB').id, 'sun-cena');
+  assert.equal(mealOfShift('sunB').label, 'la cena di domenica');
 });

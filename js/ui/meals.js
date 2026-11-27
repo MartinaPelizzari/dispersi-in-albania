@@ -1,9 +1,9 @@
-// Scheda "Pasti": chi ha la mattina propone 2-3 posti per il pranzo, chi ha il pomeriggio per la cena e la serata.
+// Scheda "Pasti": chi ha la mattina propone 2-3 posti per il pranzo, chi ha il pomeriggio per la cena.
 // Le proposte si aprono a tutti dalle 09:00 del giorno (o con i 4 voti "rivela tutto"); ognuno vota il preferito.
 import { CONFIG } from '../config.js';
 import { generateMeals, explainAiError } from '../ai.js';
 import { now } from '../clock.js';
-import { shiftDay, shiftPart, fmtHM, tiranaMinutes, A_END, B_START, B_END, tallyMeal, validMealOptions, mealDistanceWarning } from '../logic.js';
+import { shiftDay, shiftPart, mealOfShift, fmtHM, tiranaMinutes, A_END, B_START, B_END, tallyMeal, validMealOptions, mealDistanceWarning } from '../logic.js';
 import { h, clear, fmtDay, icon, toast } from './dom.js';
 import { placeSearch } from './place-search.js';
 import { mealWatcher, mealIsOpen, mealOpensAt } from './meal-watch.js';
@@ -12,7 +12,7 @@ const DAY_NAMES = { sat: 'sabato', sun: 'domenica' };
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const KINDS = {
   pranzo: { title: 'Pranzo', when: `${fmtHM(A_END)}-${fmtHM(B_START)}`, ic: 'Utensils', of: 'il pranzo', near: 'dove finisce la tua mattina' },
-  cena: { title: 'Cena e serata', when: `dalle ${fmtHM(B_END)}`, ic: 'Moon', of: 'la cena e la serata', near: 'dove finisce il tuo pomeriggio' },
+  cena: { title: 'Cena', when: `dalle ${fmtHM(B_END)}`, ic: 'Moon', of: 'la cena', near: 'dove finisce il tuo pomeriggio' },
 };
 const mapLink = (p) => `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lng}#map=16/${p.lat}/${p.lng}`;
 
@@ -172,7 +172,7 @@ export function mount(root, ctx) {
         : h('div', null, h('span', { class: 'stamp' }, 'Segreto'), h('p', { class: 'hint' }, `Segreto fino a ${opensLabel(id)}, o prima se tutti e 4 rivelate tutto.`));
     } else if (!d) body = h('p', { class: 'hint' }, 'Carico...');
     else if (d.error) body = h('p', { class: 'alert', role: 'alert' }, 'Non riesco a leggere le proposte adesso.');
-    else if (d.secret || !d.meal) body = h('p', { class: 'hint' }, mine ? 'Non hai ancora salvato le tue proposte: scrivile qui sopra.' : 'Chi se ne occupa non ha ancora proposto nessun posto.');
+    else if (d.secret || !d.meal) body = h('p', { class: 'hint' }, mine ? 'Non hai ancora salvato le tue proposte: scrivile qui sopra.' : 'Ancora nessuna proposta per questo pasto.');
     else {
       const t = tallyMeal(d.meal.votes, d.meal.options.length);
       const myVote = Number.isInteger(d.meal.votes?.[ctx.seat]) ? d.meal.votes[ctx.seat] : null;
@@ -212,14 +212,16 @@ export function mount(root, ctx) {
         h('section', { class: 'empty' },
           h('span', { class: 'empty-icon' }, icon('Utensils')),
           h('h3', null, 'I pasti arrivano dopo i turni'),
-          h('p', null, 'Il pranzo e la cena non fanno parte del piano: si decidono insieme. Quando i 4 piani sono pronti l\'app assegna i turni; poi chi ha la mattina propone 2-3 posti per il pranzo, chi ha il pomeriggio per la cena e la serata, e qui si vota.'),
+          h('p', null, 'Il pranzo e la cena non fanno parte del piano: si decidono insieme. Quando i 4 piani sono pronti l\'app assegna i turni; poi chi ha la mattina propone 2-3 posti per il pranzo, chi ha il pomeriggio per la cena, e qui si vota.'),
           h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: () => ctx.go('/tappe') }, icon('Route', { size: 16 }), 'Vai alle tappe')));
       return;
     }
     watcher = mealWatcher(ctx, ['sat-pranzo', 'sat-cena', 'sun-pranzo', 'sun-cena'], () => { if (dead) return; adoptSaved(); renderCards(); });
     view.append(
       h('header', { class: 'page-head' }, h('h1', { tabindex: '-1' }, 'Pasti'),
-        h('p', { class: 'hint' }, 'Pranzo e cena si decidono insieme. Le proposte restano segrete fino alle 09:00 del giorno; il resto del piano resta segreto.')),
+        h('p', { class: 'hint' }, 'Pranzo e cena si decidono insieme. Le proposte restano segrete fino alle 09:00 del giorno e non mostrano chi le ha fatte; la serata si decide fuori dall\'app.')),
+      h('div', { class: 'alert alert--warn meal-todo', role: 'status' }, h('span', null, `Tocca a te proporre ${mealOfShift(shiftKey).label}: inserisci 2 o 3 posti qui sotto.`),
+        h('button', { class: 'btn btn--primary btn--sm', type: 'button', onclick: () => editorBox.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon('Utensils', { size: 16 }), 'Inserisci le proposte')),
       editorBox, cardsBox);
     renderEditor();
     renderCards();

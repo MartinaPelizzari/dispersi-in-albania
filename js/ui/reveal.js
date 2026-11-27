@@ -99,7 +99,7 @@ export function mount(root, ctx) {
     const dayCards = !st.slot ? [] : [['sat', 'Sabato'], ['sun', 'Domenica']].map(([day, label]) => h('section', { class: 'card stack' },
       h('h2', null, label),
       h('ol', { class: 'day-rows' },
-        [['Mattina', shiftLine(`${day}A`)], ['Pranzo', mealLine(`${day}-pranzo`)], ['Pomeriggio', shiftLine(`${day}B`)], ['Cena e serata', mealLine(`${day}-cena`)]]
+        [['Mattina', shiftLine(`${day}A`)], ['Pranzo', mealLine(`${day}-pranzo`)], ['Pomeriggio', shiftLine(`${day}B`)], ['Cena', mealLine(`${day}-cena`)]]
           .map(([t, v]) => h('li', null, h('span', { class: 'eyebrow' }, t), h('span', null, v))))));
     const all = open === 4;
     const voters = SEATS.map((v) => avatar(st.trip.names[SEATS.indexOf(v)], votes.includes(v) ? 'is-voted' : ''));

@@ -34,7 +34,7 @@ const ctx = {
     let stops = [];
     try { stops = (await store.getPlan(ctx.code, ctx.seat, ctx.seat)).plan?.stops || []; } catch { /* senza tappe salvate si va avanti */ }
     const lastStop = stops.at(-1) ? { name: stops.at(-1).name, lat: stops.at(-1).lat, lng: stops.at(-1).lng } : null;
-    // pasto da proporre: pranzo per chi ha la mattina, cena e serata per chi ha il pomeriggio
+    // pasto da proporre: pranzo per chi ha la mattina, cena per chi ha il pomeriggio
     const meal = shift ? { id: `${day}-${shiftPart(shift) === 'A' ? 'pranzo' : 'cena'}`, kind: shiftPart(shift) === 'A' ? 'pranzo' : 'cena', day } : null;
     return {
       zone: mine.zone, shiftKey: shift, shift: shift ? st.trip.shifts[shift] : null, meal, lastStop,

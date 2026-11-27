@@ -34,8 +34,8 @@ test('fascia urbana neutra per tutti', () => {
 });
 
 test('oltre il raggio: fuori', () => {
-  assert.equal(classify(destination(C, 0, 101), 'N').level, 'fuori');
-  assert.equal(classify(destination(C, 0, 99), 'N').level, 'dentro');
+  assert.equal(classify(destination(C, 0, CONFIG.radiusKm + 1), 'N').level, 'fuori');
+  assert.equal(classify(destination(C, 0, CONFIG.radiusKm - 1), 'N').level, 'dentro');
 });
 
 test('tolleranza al confine: gradi e km', () => {
@@ -53,6 +53,16 @@ test('ogni luogo curato cade davvero nella sua fetta (dentro)', () => {
   for (const p of PLACES) {
     const r = classify(p, p.zone);
     assert.equal(r.level, 'dentro', `${p.name}: ${r.level} (${r.msg})`);
+  }
+});
+
+test('ogni luogo curato sta entro radiusKm da Tirana e nella fetta dichiarata', () => {
+  assert.equal(CONFIG.radiusKm, 50);
+  for (const p of PLACES) {
+    const d = haversine(C, p);
+    assert.ok(d <= CONFIG.radiusKm, `${p.name}: ${d.toFixed(1)} km da Tirana, oltre ${CONFIG.radiusKm}`);
+    const r = classify(p, p.zone);
+    assert.ok(r.ok, `${p.name} non è nella fetta ${p.zone}: ${r.msg}`);
   }
 });
 

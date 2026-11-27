@@ -25,24 +25,24 @@ export function describeContext(ctx) {
   const bStart = fmtHM(tiranaMinutes(CONFIG.shifts.satB.start));
   const bEnd = fmtHM(tiranaMinutes(CONFIG.shifts.satB.end));
   const light = 'A inizio dicembre a Tirana il sole sorge verso le 7:00 e tramonta verso le 16:00: le soste all\'aperto o panoramiche vogliono la luce del giorno (di pomeriggio solo fino alle 16:00), i locali e le città illuminate rendono di più di sera.';
-  const noMeals = `Il piano non contiene pasti: pranzo (${aEnd}-${bStart}) e cena e serata (dalle ${bEnd}) si decidono insieme, con posti proposti dopo l'assegnazione dei turni.`;
+  const noMeals = `Il piano non contiene pasti: pranzo (${aEnd}-${bStart}) e cena (dalle ${bEnd}) si decidono insieme, con posti proposti dopo l'assegnazione dei turni.`;
   let when;
   let start;
   let constraints;
   if (!known) {
     when = 'Il turno non è ancora deciso: lo assegna l\'app dopo che tutti hanno preparato il loro piano, quindi non sai se sarà di mattina o di pomeriggio, né se sabato o domenica.';
     start = 'non si sa ancora (da Tirana se il turno sarà al mattino, dal posto del pranzo, vicino a dove finisce la mattina, se sarà al pomeriggio)';
-    constraints = `Un solo piano, senza pasti, che funzioni sia di mattina (A: ${A}, partendo da Tirana) sia di pomeriggio (B: ${B}, partendo alle ${bStart} dal posto del pranzo). ${noMeals} Durata ideale 3-3,5 ore tra soste e guida (oltre 4 ore entra solo di mattina). Se sarà di mattina deve finire entro le ${aEnd} vicino a un posto adatto a pranzare e a non più di ${CONFIG.handoffMaxMin} minuti di guida da Tirana; se sarà di pomeriggio deve finire entro le ${bEnd}. ${light} Per ogni sosta indica la durata in minuti e, se serve, l'etichetta: "luce" (serve la luce del giorno) o "sera" (meglio di sera).`;
+    constraints = `Un solo piano, senza pasti, che funzioni sia di mattina (A: ${A}, partendo da Tirana) sia di pomeriggio (B: ${B}, partendo alle ${bStart} dal posto del pranzo). ${noMeals} Durata ideale 3-3,5 ore, viaggi compresi (guida dalla partenza alla prima tappa e tra le tappe, più le soste): al massimo 4 ore, perché entri nel turno. Se sarà di mattina deve finire entro le ${aEnd} vicino a un posto adatto a pranzare e a non più di ${CONFIG.handoffMaxMin} minuti di guida da Tirana; se sarà di pomeriggio deve finire entro le ${bEnd}. ${light} Per ogni sosta indica la durata in minuti e, se serve, l'etichetta: "luce" (serve la luce del giorno) o "sera" (meglio di sera).`;
   } else {
     when = `Gli è toccato il turno ${part} di ${day} (${hours}).`;
     if (part === 'A') start = `si parte da Tirana (${CONFIG.center.lat}, ${CONFIG.center.lng}) alle ${fmtHM(tiranaMinutes(sh.start))}`;
     else if (ctx.handoff) start = `si parte alle ${bStart} dal posto del pranzo, vicino a ${ctx.handoff.label} (circa ${ctx.handoff.km} km e ${ctx.handoff.min} minuti di guida da Tirana, coordinate approssimate ${ctx.handoff.cellLat / 20}, ${ctx.handoff.cellLng / 20}), dove finisce la mattina verso le ${ctx.handoff.end}`;
     else start = `si parte alle ${bStart} dal posto del pranzo (la mattina non ha ancora indicato dove finisce: per ora considera Tirana)`;
     constraints = part === 'A'
-      ? `Il turno deve finire entro le ${aEnd} vicino a un posto adatto al pranzo e a non più di ${CONFIG.handoffMaxMin} minuti di guida da Tirana, così chi guida dopo di te può partire in qualunque direzione. ${noMeals} Durata ideale 3-3,5 ore. ${light}`
-      : `Il turno B parte alle ${bStart} e deve finire entro le ${bEnd}; poi cena e serata si decidono insieme. ${noMeals} Durata ideale 3-3,5 ore. ${light}`;
+      ? `Il turno deve finire entro le ${aEnd} vicino a un posto adatto al pranzo e a non più di ${CONFIG.handoffMaxMin} minuti di guida da Tirana, così chi guida dopo di te può partire in qualunque direzione. ${noMeals} Durata ideale 3-3,5 ore, viaggi compresi (guida dalla partenza e tra le tappe, più le soste), al massimo 4 ore. ${light}`
+      : `Il turno B parte alle ${bStart} e deve finire entro le ${bEnd}; poi cena si decidono insieme. ${noMeals} Durata ideale 3-3,5 ore, viaggi compresi (guida dalla partenza e tra le tappe, più le soste), al massimo 4 ore. ${light}`;
   }
-  const meal = ctx.meal ? `${ctx.meal.kind === 'pranzo' ? 'Dovrà proporre i posti per il pranzo' : 'Dovrà proporre i posti per la cena e la serata'} del ${DAYS[ctx.meal.day]}${ctx.lastStop ? `; la sua ultima tappa è ${ctx.lastStop.name}` : ''}.` : '';
+  const meal = ctx.meal ? `A questa persona tocca proporre ${ctx.meal.kind === 'pranzo' ? 'il pranzo' : 'la cena'} del ${DAYS[ctx.meal.day]} (2 o 3 posti, nella scheda Pasti): se non l'ha ancora fatto, ricordaglielo e suggerisci di chiederti 3 proposte.${ctx.lastStop ? ` La sua ultima tappa è ${ctx.lastStop.name}.` : ''} Non rivelare né ipotizzare chi propone gli altri pasti.` : '';
   return { z, part, known, when, hours, start, constraints, meal };
 }
 
@@ -64,7 +64,7 @@ REGOLE: proponi solo luoghi reali che stanno dentro la fetta ${d.z.name} (o nell
 
 export function planPrompt(ctx) {
   const d = describeContext(ctx);
-  const target = d.known ? `per il turno ${d.part} (${d.hours}) nella fetta ${d.z.name}` : `di 3-3,5 ore nella fetta ${d.z.name}, valido sia di mattina sia di pomeriggio (il turno non è ancora deciso)`;
+  const target = d.known ? `per il turno ${d.part} (${d.hours}) nella fetta ${d.z.name}` : `di 3-3,5 ore viaggi compresi nella fetta ${d.z.name}, valido sia di mattina sia di pomeriggio (il turno non è ancora deciso)`;
   return `Genera un piano ${target}.
 Partenza: ${d.start}. ${d.constraints}
 Da 2 a 4 tappe, in ordine di visita, con durata della sosta in minuti (da 15 a 180), nome del luogo reale e coordinate (lat, lng) precise, dentro la fetta ${d.z.name}. Niente pasti nel piano. Usa l'etichetta "luce" per le soste che richiedono la luce del giorno, "sera" per quelle migliori di sera, altrimenti lasciala vuota. Niente orari: li calcola l'app.
@@ -74,10 +74,10 @@ Rispondi solo con JSON: {"summary": string, "stops": [{"name": string, "lat": nu
 // kind: 'pranzo' | 'cena'. Posti per il pasto comune, vicini all'ultima tappa del piano.
 export function mealPrompt(ctx, kind) {
   const day = ctx.meal ? DAYS[ctx.meal.day] : 'il giorno del suo turno';
-  const what = kind === 'pranzo' ? `il pranzo (${fmtHM(tiranaMinutes(CONFIG.shifts.satA.end))}-${fmtHM(tiranaMinutes(CONFIG.shifts.satB.start))}) di ${day}` : `la cena e la serata (dalle ${fmtHM(tiranaMinutes(CONFIG.shifts.satB.end))}) di ${day}`;
+  const what = kind === 'pranzo' ? `il pranzo (${fmtHM(tiranaMinutes(CONFIG.shifts.satA.end))}-${fmtHM(tiranaMinutes(CONFIG.shifts.satB.start))}) di ${day}` : `la cena (dalle ${fmtHM(tiranaMinutes(CONFIG.shifts.satB.end))}) di ${day}`;
   const from = ctx.lastStop
     ? `dall'ultima tappa del piano, ${ctx.lastStop.name} (${ctx.lastStop.lat}, ${ctx.lastStop.lng})`
     : `da Tirana (${CONFIG.center.lat}, ${CONFIG.center.lng}), perché non c'è ancora un piano salvato`;
-  return `Proponi 3 posti reali per ${what}, tutti entro ${CONFIG.mealMaxMin} minuti di guida ${from}. I posti devono essere vari tra loro (cucina, atmosfera o prezzo diversi) e adatti a 4 amici. ${kind === 'cena' ? 'Considera anche il rientro a Tirana a fine serata. ' : `Dopo pranzo si riparte alle ${fmtHM(tiranaMinutes(CONFIG.shifts.satB.start))}, quindi niente posti che richiedono più di un'ora e mezza. `}Nome del luogo reale, coordinate (lat, lng) precise in Albania e una nota breve (massimo 120 caratteri) su cosa lo rende adatto. Le note non devono svelare le tappe del piano né nominarle: gli altri giocatori leggono le proposte.
+  return `Proponi 3 posti reali per ${what}, tutti entro ${CONFIG.mealMaxMin} minuti di guida ${from}. I posti devono essere vari tra loro (cucina, atmosfera o prezzo diversi) e adatti a 4 amici. ${kind === 'cena' ? 'Considera anche il rientro a Tirana dopo cena. ' : `Dopo pranzo si riparte alle ${fmtHM(tiranaMinutes(CONFIG.shifts.satB.start))}, quindi niente posti che richiedono più di un'ora e mezza. `}Nome del luogo reale, coordinate (lat, lng) precise in Albania e una nota breve (massimo 120 caratteri) su cosa lo rende adatto. Le note non devono svelare le tappe del piano né nominarle: gli altri giocatori leggono le proposte.
 Rispondi solo con JSON: {"options": [{"name": string, "lat": number, "lng": number, "note": string}]}.`;
 }

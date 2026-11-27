@@ -44,17 +44,17 @@ service cloud.firestore {
     && x.at == request.time; }
   function validShifts(s) { return s.keys().hasOnly(['satA','satB','sunA','sunB'])
     && s.satA.start == timestamp.value(1796457600000)
-    && s.satA.end == timestamp.value(1796473800000)
+    && s.satA.end == timestamp.value(1796472000000)
     && s.satB.start == timestamp.value(1796479200000)
     && s.satB.end == timestamp.value(1796493600000)
     && s.sunA.start == timestamp.value(1796544000000)
-    && s.sunA.end == timestamp.value(1796560200000)
+    && s.sunA.end == timestamp.value(1796558400000)
     && s.sunB.start == timestamp.value(1796565600000)
     && s.sunB.end == timestamp.value(1796580000000); }
   function drawn() { return exists(/databases/$(db)/documents/trips/$(t)/draw/result); }
   function validHandoff(h) { return h.keys().hasOnly(['end','cellLat','cellLng','label','km','min','late','at'])
     && h.cellLat is int && h.cellLng is int && h.km is int && h.km % 5 == 0 && h.min is int && h.min % 10 == 0
-    && h.late is bool && h.label is string && h.label.size() <= 40 && h.end.matches('^1[0-3]:[0-5]0$') && h.at == request.time; }
+    && h.late is bool && h.label is string && h.label.size() <= 40 && h.end.matches('^(1[0-2]:[0-5]0|13:[0-2]0)$') && h.at == request.time; }
 
   // Pasti: id noto -> turno dell'autore (propone) e turno che ne apre la lettura (inizio del turno A di quel giorno).
   function MEALS() { return {

@@ -25,6 +25,12 @@ export function drawAssignments(rng = Math.random) {
 
 export const shiftDay = (shift) => (shift.startsWith('sat') ? 'sat' : 'sun');
 export const shiftPart = (shift) => shift.slice(-1); // 'A' | 'B'
+// Il pasto che deve proporre chi ha quel turno: pranzo per la mattina, cena per il pomeriggio
+export function mealOfShift(shift) {
+  const day = shiftDay(shift);
+  const kind = shiftPart(shift) === 'A' ? 'pranzo' : 'cena';
+  return { id: `${day}-${kind}`, kind, day, label: `${kind === 'pranzo' ? 'il pranzo' : 'la cena'} di ${day === 'sat' ? 'sabato' : 'domenica'}` };
+}
 
 // Specchio delle regole Firestore su slot/{s}, assign/{s} e plans/{s}: stessa condizione.
 // slots = { s1: {shift}, ... } (nel backend vero ogni documento è letto a parte, qui basta la mappa).
@@ -64,7 +70,7 @@ export const A_START = tiranaMinutes(CONFIG.shifts.satA.start);
 export const A_END = tiranaMinutes(CONFIG.shifts.satA.end);
 export const B_START = tiranaMinutes(CONFIG.shifts.satB.start);
 export const B_END = tiranaMinutes(CONFIG.shifts.satB.end);
-const HANDOFF_END_MAX = A_END + 20; // la regola Firestore accetta fino alle 13:50
+const HANDOFF_END_MAX = A_END + 20; // fine A + 20 minuti (13:20): la regola Firestore accetta fino a quest'ora
 
 export const parseHM = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
 export const fmtHM = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
@@ -78,7 +84,7 @@ export function tiranaMinutes(d) {
 }
 
 // Arrotondamento del passaggio di consegne (compatibile con validHandoff delle regole)
-// input: { lat, lng, km, min, endMin }. Cella 0,05 gradi come interi, km a 5, minuti a 10, fine a 10 minuti tra 10:00 e 13:50.
+// input: { lat, lng, km, min, endMin }. Cella 0,05 gradi come interi, km a 5, minuti a 10, fine a 10 minuti tra 10:00 e 13:20.
 export function roundHandoff({ lat, lng, km, min, endMin }) {
   const end = Math.min(HANDOFF_END_MAX, Math.max(10 * 60, Math.round(endMin / 10) * 10));
   return {
@@ -87,7 +93,7 @@ export function roundHandoff({ lat, lng, km, min, endMin }) {
     cellLng: Math.round(lng * 20),
     km: Math.round(km / 5) * 5,
     min: Math.round(min / 10) * 10,
-    late: endMin > A_END, // la fine reale sfora le 13:30 (il valore "end" resta limitato per le regole)
+    late: endMin > A_END, // la fine reale sfora le 13:00 (il valore "end" resta limitato per le regole)
   };
 }
 
@@ -139,8 +145,10 @@ export async function pinHash(code, seat, pin) {
 export const SUNRISE = 7 * 60;
 export const SUNSET = 16 * 60;            // Tirana, inizio dicembre
 export const EVENING_FROM = 16 * 60 + 30; // "meglio di sera" (a dicembre è già buio)
-export const LIMIT_A = A_END - A_START;   // turno A: 09:00-13:30, guida da Tirana compresa
-export const LIMIT_B = B_END - B_START;   // turno B: 15:00-19:00
+export const LIMIT_A = A_END - A_START;   // turno A: 09:00-13:00 (4 ore), guida dalla partenza compresa
+export const LIMIT_B = B_END - B_START;   // turno B: 15:00-19:00 (4 ore), guida dalla partenza compresa
+export const IDEAL_MIN = 180;             // durata ideale del piano, viaggi compresi: 3-3,5 ore
+export const IDEAL_MAX = 210;
 export const TAGS = ['luce', 'sera'];     // un vecchio tag 'pasto' si legge come nessun tag
 export const TAG_LABELS = { luce: 'Serve luce', sera: 'Meglio di sera' };
 export const DURATIONS = [15, 30, 45, 60, 90, 120, 150, 180];
@@ -174,12 +182,14 @@ export function planSummary(stops, legs) {
   };
 }
 
-// Avvisi sulla durata (prima di sapere il turno). driveMin = guida da Tirana alla prima tappa, se nota.
+// Avvisi sulla durata (prima di sapere il turno), viaggi compresi. driveMin = guida dalla partenza (Tirana) alla prima tappa.
 export function durationWarnings(durMin, driveMin = 0) {
-  if (durMin > LIMIT_B && driveMin + durMin > LIMIT_A) {
-    return [`Durata stimata ${fmtDur(durMin)}${driveMin ? `, più ${Math.round(driveMin)} minuti di guida da Tirana` : ''}: non entra in nessun turno (mattina e pomeriggio durano 4 ore e mezza e 4 ore). Ideale: 3-3,5 ore.`];
+  const tot = durMin + driveMin;
+  const det = `${fmtDur(durMin)}${driveMin ? `, più ${Math.round(driveMin)} minuti di guida da Tirana` : ''}`;
+  if (tot > Math.max(LIMIT_A, LIMIT_B)) {
+    return [`Durata stimata ${det}: non entra in nessun turno (mattina e pomeriggio durano 4 ore, guida compresa). Ideale: 3-3,5 ore.`];
   }
-  if (durMin > LIMIT_B) return [`Durata stimata ${fmtDur(durMin)}: oltre 4 ore entra solo di mattina. Ideale: 3-3,5 ore.`];
+  if (tot > IDEAL_MAX) return [`Durata stimata ${det}: entra nel turno ma con poco margine. Ideale: 3-3,5 ore, viaggi compresi.`];
   return [];
 }
 export const fmtDur = (min) => `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, '0')}`;
@@ -201,7 +211,7 @@ function planPenalty(sm, start) {
 }
 
 // Costo di un'assegnazione: map = { satA: riassunto, satB, sunA, sunB }
-// A parte alle 09:00 più la guida da Tirana; B alle 15:00 più la guida da fine A (il posto del pranzo) a inizio B.
+// A parte alle 09:00 da Tirana, B alle 15:00 dal posto del pranzo (area dove finisce A): la guida fino alla prima tappa conta nel turno.
 export function scheduleCost(map, center = CONFIG.center, est = estDrive) {
   let total = 0;
   for (const day of ['sat', 'sun']) {
@@ -211,7 +221,7 @@ export function scheduleCost(map, center = CONFIG.center, est = estDrive) {
     const startA = A_START + appA;
     const endA = startA + A.durMin;
     const ab = est(cellPoint(A.endCell), cellPoint(B.startCell));
-    const startB = Math.max(B_START, endA + ab);
+    const startB = B_START + ab;
     const endB = startB + B.durMin;
     const back = est(cellPoint(B.endCell), center); // rientro: conta nel costo, senza limite
     total += appA + ab + back;
@@ -250,7 +260,7 @@ export function fail(code, message) {
 }
 
 // ---------- Pranzo e cena ----------
-// Specchio delle regole su meals/{id}. Pranzo: lo propone chi ha la mattina del giorno; cena e serata: chi ha il pomeriggio.
+// Specchio delle regole su meals/{id}. Pranzo: lo propone chi ha la mattina del giorno; cena: chi ha il pomeriggio.
 // Le proposte si leggono dall'inizio del turno A del giorno (o con i 4 voti "rivela tutto").
 export const MEAL_IDS = ['sat-pranzo', 'sat-cena', 'sun-pranzo', 'sun-cena'];
 const MEAL_AUTHOR = { 'sat-pranzo': 'satA', 'sat-cena': 'satB', 'sun-pranzo': 'sunA', 'sun-cena': 'sunB' };

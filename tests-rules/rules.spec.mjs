@@ -75,7 +75,7 @@ const summaryOf = (s) => ({
 });
 const saveSummary = (db, seat, summary = summaryOf(seat)) => setDoc(T(db, 'summary', seat), { ...summary, at: serverTimestamp() });
 const handoffsData = () => ({
-  sat: roundHandoff({ lat: 41.4, lng: 19.9, km: 22, min: 30, endMin: 13 * 60 }),
+  sat: roundHandoff({ lat: 41.4, lng: 19.9, km: 22, min: 30, endMin: 12 * 60 + 40 }),
   sun: roundHandoff({ lat: 41.2, lng: 19.7, km: 18, min: 25, endMin: 12 * 60 + 30 }),
 });
 function writeSchedule(db, slots = Object.fromEntries(SEATS.map((s) => [s, { shift: SLOT[s] }])), handoffs = handoffsData()) {
@@ -385,6 +385,12 @@ describe('pianificazione', () => {
     const h = handoffsData();
     await ko(writeSchedule(dbOf(U.s1), undefined, { ...h, sat: { ...h.sat, km: 23 } }));
     await ko(writeSchedule(dbOf(U.s1), undefined, { ...h, sat: { ...h.sat, end: '16:00' } }));
+    await ko(writeSchedule(dbOf(U.s1), undefined, { ...h, sat: { ...h.sat, end: '13:30' } })); // oltre fine A + 20 minuti
+  });
+  test('handoff alle 13:20 (fine A + 20 minuti): accettato', async () => {
+    await stSummaries();
+    const h = handoffsData();
+    await ok(writeSchedule(dbOf(U.s1), undefined, { ...h, sat: { ...h.sat, end: '13:20' } }));
   });
   test('slot scritti senza marcatore: negato', async () => {
     await stSummaries();

@@ -127,7 +127,7 @@ export function mount(root, ctx) {
       const first = m.part === 'B'
         ? (lunch ? `Parti alle ${fmtHM(B_START)} dal pranzo${lunch.final ? '' : ' più votato finora'}: ${lunch.name}` : m.ho ? `Parti alle ${fmtHM(B_START)} dall'area di ${m.ho.label}, dove finisce la mattina` : `Parti alle ${fmtHM(B_START)} (da Tirana, finché la mattina non indica dove finisce)`)
         : (m.scheduled ? `Parti da Tirana alle ${fmtHM(A_START)}` : 'Partenza: da Tirana (mattina) o dal posto del pranzo (pomeriggio)');
-      const last = m.part === 'A' ? `Fine turno, ${fmtHM(A_END)}: pranzo insieme lì vicino` : m.part === 'B' ? `Fine turno, ${fmtHM(B_END)}: cena e serata insieme` : 'Fine del piano: l\'app deciderà il turno';
+      const last = m.part === 'A' ? `Fine turno, ${fmtHM(A_END)}: pranzo insieme lì vicino` : m.part === 'B' ? `Fine turno, ${fmtHM(B_END)}: cena insieme` : 'Fine del piano: l\'app deciderà il turno';
       let fresh = null;
       const items = stops.map((s, i) => {
         const t = timeline?.items[i];
@@ -229,7 +229,7 @@ export function mount(root, ctx) {
       const dw = durationWarnings(r.summary.durMin, r.appr.min);
       warnings.push(...dw);
       fits = fitsAny(r);
-      out.push(h('p', { class: 'hint' }, `Da Tirana alla prima tappa: circa ${Math.round(r.appr.min)} minuti. Ideale: 3-3,5 ore. Di pomeriggio la luce c'è solo fino alle ${fmtHM(SUNSET)}.`));
+      out.push(h('p', { class: 'hint' }, `Da Tirana alla prima tappa: circa ${Math.round(r.appr.min)} minuti; in tutto, viaggi compresi, ${fmtDur(r.appr.min + r.summary.durMin)}. Ideale: 3-3,5 ore, massimo 4. Di pomeriggio la luce c'è solo fino alle ${fmtHM(SUNSET)}.`));
     } else {
       fits = true;
       const end = r.tl.end;
@@ -249,7 +249,7 @@ export function mount(root, ctx) {
     renderBar();
     if (!!r.tl !== hadTimeline || r.tl) renderList(); // aggiorna gli orari accanto alle tappe
   }
-  const fitsAny = (r) => r.summary.durMin <= LIMIT_B || r.appr.min + r.summary.durMin <= LIMIT_A;
+  const fitsAny = (r) => r.appr.min + r.summary.durMin <= Math.max(LIMIT_A, LIMIT_B);
   function paint(nodes) { clear(constraintBox); constraintBox.append(...nodes); }
 
   // ---------- Salvataggio, "pronto" e passaggio di consegne ----------
@@ -288,7 +288,7 @@ export function mount(root, ctx) {
     notice.className = 'alert';
     try {
       const r = await measure();
-      if (!fitsAny(r)) { notice.textContent = `Il piano dura ${fmtDur(r.summary.durMin)}${r.appr.min ? `, più ${Math.round(r.appr.min)} minuti di guida da Tirana` : ''}: non entra in nessun turno (mattina 4 ore e mezza, pomeriggio 4 ore). Accorcialo prima di dire che è pronto.`; readyBtn.disabled = false; return; }
+      if (!fitsAny(r)) { notice.textContent = `Il piano dura ${fmtDur(r.summary.durMin)}${r.appr.min ? `, più ${Math.round(r.appr.min)} minuti di guida da Tirana` : ''}: non entra in nessun turno (mattina e pomeriggio durano 4 ore, guida compresa). Accorcialo prima di dire che è pronto.`; readyBtn.disabled = false; return; }
       await ctx.store.savePlan(ctx.code, ctx.seat, plain());
       await ctx.store.saveSummary(ctx.code, ctx.seat, r.summary);
       setDirty(false);
