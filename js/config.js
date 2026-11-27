@@ -14,6 +14,8 @@ export const DEMO = String(firebaseConfig.apiKey).startsWith('INSERISCI');
 export const PROVA = DEMO && new URLSearchParams(globalThis.location?.search || '').get('prova') === '1';
 
 export const CONFIG = {
+  tripId: 'dispersi-2026',            // un solo viaggio, con id fisso (creato dal primo che entra)
+  people: ['Eli', 'Marti', 'Cami', 'Nic'], // le 4 persone fisse, posti s1..s4 in quest'ordine (le regole Firestore li ripetono)
   tripDates: { sat: '2026-12-05', sun: '2026-12-06' },
   // Orari dei turni (fuso +01:00, Albania in inverno)
   shifts: {

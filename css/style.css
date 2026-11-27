@@ -926,6 +926,22 @@ input:not([type="radio"]):not([type="checkbox"]).input--pin { font: 700 1.5rem/1
 input:not([type="radio"]):not([type="checkbox"]).input--quiet { border-color: transparent; background: var(--surface-2); }
 .search input:not([type="radio"]):not([type="checkbox"]) { padding-left: 44px; border-radius: var(--r-pill); }
 .name-field input:not([type="radio"]):not([type="checkbox"]) { padding-left: 54px; }
+svg.spin { animation: spin 1s linear infinite; }
+.people-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.person-pick {
+  display: grid; justify-items: center; gap: var(--s-1); min-height: 132px; padding: var(--s-4) var(--s-2);
+  border: 1.5px solid var(--line); border-radius: var(--r-lg); background: var(--surface); color: var(--ink);
+  font: inherit; cursor: pointer; transition: border-color var(--t-fast), background-color var(--t-fast), transform var(--t-fast);
+}
+.person-pick .avatar { width: 56px; height: 56px; font-size: 1.5rem; }
+.person-pick strong { font: 700 1.125rem/1.2 var(--font-display); }
+@media (hover: hover) { .person-pick:hover { border-color: var(--brand); background: var(--brand-soft); } }
+.person-pick:active { transform: scale(.98); }
+.tl-clock { font: 600 var(--fs-xs)/1.2 var(--font-mono); color: var(--ink-3); }
+.stop-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+.stop-move { display: flex; gap: 2px; }
+.stop-move .btn { width: 44px; }
+.ready-box { display: grid; gap: var(--s-2); }
 .legend-note { font-size: var(--fs-xs); color: var(--ink-3); }
 
 :focus-visible { outline: 2.5px solid var(--focus); outline-offset: 2px; border-radius: var(--r-xs); }

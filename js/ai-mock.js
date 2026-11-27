@@ -2,7 +2,7 @@
 import { CONFIG } from './config.js';
 import { placesOf } from './places.js';
 import { haversine, ZONES } from './zone.js';
-import { parseHM, fmtHM, tiranaMinutes, cellCenter } from './logic.js';
+
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const driveMin = (a, b) => Math.round((haversine(a, b) * 1.4) / 55 * 60);
@@ -37,29 +37,17 @@ export async function chat(history, ctx) {
 
 export async function generatePlan(ctx) {
   await sleep(900);
-  const part = ctx.shiftKey.endsWith('A') ? 'A' : 'B';
-  const sh = ctx.shift || CONFIG.shifts[ctx.shiftKey];
-  const shiftStart = tiranaMinutes(sh.start);
+  // Piano senza orari: tappe vicine tra loro, partendo dal punto più vicino a Tirana; la sosta a metà è il pasto
   let pos = CONFIG.center;
-  let t = shiftStart;
-  if (part === 'B' && ctx.handoff) {
-    pos = cellCenter(ctx.handoff);
-    t = Math.max(parseHM(ctx.handoff.end), shiftStart);
-  }
-  const dwell = 75;
-  const limit = part === 'A' ? 15 * 60 : 23 * 60 + 30;
   const left = [...placesOf(ctx.zone)];
   const stops = [];
   while (stops.length < 4 && left.length) {
     left.sort((a, b) => haversine(pos, a) - haversine(pos, b));
     const p = left.shift();
-    const arrive = Math.ceil((t + driveMin(pos, p)) / 5) * 5;
-    const back = part === 'B' ? fromTirana(p) : 0;
-    if (arrive + dwell + back > limit) continue;
-    const meal = arrive >= 12 * 60 + 30 && arrive <= 14 * 60 ? 'Pranzo veloce nei dintorni. ' : arrive >= 19 * 60 && arrive <= 21 * 60 + 30 ? 'Cena nei dintorni. ' : '';
-    stops.push({ name: p.name, lat: p.lat, lng: p.lng, time: fmtHM(arrive), note: `${meal}${p.desc}` });
-    t = arrive + dwell;
+    const meal = stops.length === 2;
+    const tag = meal ? 'pasto' : (p.tag === 'natura' || p.tag === 'mare' || p.tag === 'storia' ? 'luce' : '');
+    stops.push({ name: p.name, lat: p.lat, lng: p.lng, dur: meal ? 60 : 75, tag, note: meal ? `Pranzo o cena nei dintorni. ${p.desc}` : p.desc });
     pos = p;
   }
-  return { summary: 'Piano simulato (demo): tappe vicine tra loro, scelte dai luoghi curati della fetta.', stops };
+  return { summary: 'Piano simulato (demo): tappe vicine tra loro, scelte dai luoghi curati della fetta, senza orari.', stops };
 }

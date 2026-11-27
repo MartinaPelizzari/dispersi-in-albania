@@ -1,10 +1,10 @@
 // Backend Firestore + Auth anonima (+ App Check opzionale). Modello dati e regole: vedi firestore.rules e README.
 import { CONFIG } from './config.js';
-import { drawAssignments, genCode, pinHash, fail, SEATS, shiftDay } from './logic.js';
+import { drawAssignments, pinHash, fail, SEATS, shiftDay } from './logic.js';
 import { getFirebaseApp } from './firebase-app.js';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import {
-  getFirestore, doc, collection, getDoc, getDocs, setDoc, updateDoc, writeBatch, runTransaction,
+  getFirestore, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction,
   onSnapshot, serverTimestamp, Timestamp,
 } from 'firebase/firestore';
 
@@ -36,34 +36,30 @@ function normTrip(d) {
 const clean = (x) => JSON.parse(JSON.stringify(x)); // Firestore rifiuta i valori undefined
 
 export default {
-  async createTrip(names) {
+  // Il viaggio è uno solo: lo crea il primo che entra (le regole accettano solo nomi e orari fissi)
+  async ensureTrip(code) {
     await uid();
+    if ((await getDoc(tripRef(code))).exists()) return;
     const shifts = {};
     for (const [k, v] of Object.entries(CONFIG.shifts)) {
       shifts[k] = { start: Timestamp.fromDate(new Date(v.start)), end: Timestamp.fromDate(new Date(v.end)) };
     }
-    for (let i = 0; i < 4; i++) {
-      const code = genCode();
-      if ((await getDoc(tripRef(code))).exists()) continue;
-      await setDoc(tripRef(code), { names, shifts, votes: {}, createdAt: serverTimestamp() });
-      return code;
+    try { await setDoc(tripRef(code), { names: CONFIG.people, shifts, votes: {}, createdAt: serverTimestamp() }); } catch (e) {
+      if (!(await getDoc(tripRef(code))).exists()) throw e; // se nel frattempo l'ha creato un altro va bene
     }
-    throw fail('code', 'Non riesco a generare un codice libero, riprova.');
   },
 
   async peekTrip(code) {
-    await uid();
-    const t = await getDoc(tripRef(code));
-    if (!t.exists()) return null;
+    await this.ensureTrip(code);
     const seats = {};
     (await getDocs(collection(db, 'trips', code, 'seats'))).forEach((d) => { seats[d.id] = d.data(); });
-    return { names: t.data().names, seats };
+    return { names: CONFIG.people, seats };
   },
 
   async join(code, seat, pin) {
     const me = await uid();
+    await this.ensureTrip(code);
     const t = await getDoc(tripRef(code));
-    if (!t.exists()) throw fail('no-trip', 'Viaggio non trovato.');
     const hash = await pinHash(code, seat, pin);
     const memberRef = sub(code, 'members', me);
     const seatRef = sub(code, 'seats', seat);
@@ -106,14 +102,14 @@ export default {
     }
   },
 
-  // Stato per il client: trip, seats, drawn (il marcatore dell'estrazione c'è), mine (SOLO la mia assegnazione), handoffs (solo se ho il turno B).
+  // Stato per il client: trip, seats, drawn (fette estratte), mine (SOLO la mia fetta), summaries (riassunti dei piani: aree
+  // approssimate, leggibili dai membri), scheduled (turni assegnati), slot (SOLO il mio turno), handoffs (solo se ho il turno B).
   watchTrip(code, seat, cb) {
-    const st = { trip: null, seats: {}, drawn: false, mine: null, handoffs: {} };
-    // Lo stato parte solo quando trip, seats e (se c'è un posto) marcatore e mia assegnazione sono stati letti almeno una volta:
-    // così una ricarica non passa dalla sala d'attesa e l'hash resta quello dell'utente.
-    const need = new Set(seat ? ['trip', 'seats', 'marker', 'mine'] : ['trip', 'seats']);
+    const st = { trip: null, seats: {}, drawn: false, mine: null, summaries: {}, scheduled: false, slot: null, handoffs: {} };
+    // Lo stato parte solo quando tutto è stato letto almeno una volta: così una ricarica non passa dalla sala d'attesa.
+    const need = new Set(seat ? ['trip', 'seats', 'marker', 'mine', 'summ', 'sched', 'slot'] : ['trip', 'seats']);
     const emit = () => {
-      if (need.size || (st.drawn && !st.mine)) return; // estrazione appena scritta: aspetta anche la mia carta
+      if (need.size || (st.drawn && !st.mine) || (st.scheduled && !st.slot)) return; // scritture appena fatte: aspetta la mia carta
       cb({ ...st, handoffs: { ...st.handoffs } });
     };
     const got = (k) => { need.delete(k); emit(); };
@@ -130,10 +126,17 @@ export default {
       let offHandoff = null;
       let handoffDay = null;
       off.push(onSnapshot(sub(code, 'draw', 'result'), (s) => { st.drawn = s.exists(); got('marker'); }, err));
-      off.push(onSnapshot(sub(code, 'assign', seat), (s) => {
-        st.mine = s.exists() ? s.data() : null;
+      off.push(onSnapshot(sub(code, 'assign', seat), (s) => { st.mine = s.exists() ? s.data() : null; got('mine'); }, err));
+      off.push(onSnapshot(collection(db, 'trips', code, 'summary'), (qs) => {
+        st.summaries = {};
+        qs.forEach((d) => { st.summaries[d.id] = d.data(); });
+        got('summ');
+      }, err));
+      off.push(onSnapshot(sub(code, 'schedule', 'result'), (s) => { st.scheduled = s.exists(); got('sched'); }, err));
+      off.push(onSnapshot(sub(code, 'slot', seat), (s) => {
+        st.slot = s.exists() ? s.data() : null;
         // il passaggio di consegne si legge (per regola) solo con il turno B: ci si iscrive dopo aver saputo il proprio turno
-        const day = st.mine?.shift.endsWith('B') ? shiftDay(st.mine.shift) : null;
+        const day = st.slot?.shift.endsWith('B') ? shiftDay(st.slot.shift) : null;
         if (day !== handoffDay) {
           offHandoff?.(); offHandoff = null; handoffDay = day; st.handoffs = {};
           if (day) {
@@ -141,15 +144,15 @@ export default {
             offHandoff = onSnapshot(sub(code, 'handoffs', day), (h) => { st.handoffs[day] = h.exists() ? h.data() : null; got('hoff'); }, () => got('hoff'));
           }
         }
-        got('mine');
+        got('slot');
       }, err));
       off.push(() => offHandoff?.());
     }
     return () => off.forEach((f) => f());
   },
 
-  // Estrazione: marcatore e 4 assegnazioni nella stessa transazione. Se il marcatore esiste già non fa nulla.
-  // Limite noto: chi esegue l'estrazione ha in memoria tutte le assegnazioni (le regole non possono impedirlo).
+  // Estrazione delle sole fette: marcatore e 4 assegnazioni nella stessa transazione. Se il marcatore esiste già non fa nulla.
+  // Limite noto: chi esegue l'estrazione ha in memoria tutte le fette (le regole non possono impedirlo).
   async runDraw(code) {
     await uid();
     const marker = sub(code, 'draw', 'result');
@@ -161,12 +164,49 @@ export default {
     });
   },
 
-  // Fetta e turno di un posto: solo il titolare, o un membro quando sono rivelati
+  // Assegnazione dei turni (calcolata da schedule.js): marcatore, 4 slot e i 2 passaggi di consegne in una transazione.
+  async writeSchedule(code, { slots, handoffs }) {
+    await uid();
+    const marker = sub(code, 'schedule', 'result');
+    await runTransaction(db, async (tx) => {
+      if ((await tx.get(marker)).exists()) return;
+      tx.set(marker, { at: serverTimestamp(), done: true });
+      for (const s of SEATS) tx.set(sub(code, 'slot', s), slots[s]);
+      for (const day of ['sat', 'sun']) tx.set(sub(code, 'handoffs', day), { ...handoffs[day], at: serverTimestamp() });
+    });
+  },
+
+  async saveSummary(code, seat, summary) {
+    await uid();
+    await setDoc(sub(code, 'summary', seat), { ...clean(summary), at: serverTimestamp() });
+  },
+
+  async deleteSummary(code, seat) {
+    await uid();
+    try { await deleteDoc(sub(code, 'summary', seat)); } catch (e) {
+      if (denied(e)) throw fail('scheduled', 'I turni sono già stati assegnati: il piano non si può più riaprire.');
+      throw e;
+    }
+  },
+
+  // Fetta di un posto: solo il titolare, o un membro quando è rivelata
   async getAssign(code, owner) {
     await uid();
     try {
       const s = await getDoc(sub(code, 'assign', owner));
       return s.exists() ? { assign: s.data() } : { secret: true };
+    } catch (e) {
+      if (denied(e)) return { secret: true };
+      throw e;
+    }
+  },
+
+  // Turno di un posto: solo il titolare, o un membro quando è rivelato
+  async getSlot(code, owner) {
+    await uid();
+    try {
+      const s = await getDoc(sub(code, 'slot', owner));
+      return s.exists() ? { slot: s.data() } : { secret: true };
     } catch (e) {
       if (denied(e)) return { secret: true };
       throw e;
@@ -184,10 +224,10 @@ export default {
     }
   },
 
-  async savePlan(code, seat, shiftKey, stops) {
+  async savePlan(code, seat, stops) {
     await uid();
     try {
-      await setDoc(sub(code, 'plans', seat), { shift: shiftKey, stops: clean(stops), updatedAt: serverTimestamp() });
+      await setDoc(sub(code, 'plans', seat), { stops: clean(stops), updatedAt: serverTimestamp() });
     } catch (e) {
       if (denied(e)) throw fail('closed', 'Il turno è finito o il posto non è tuo: il piano non si può salvare.');
       throw e;

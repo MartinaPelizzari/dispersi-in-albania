@@ -1,9 +1,10 @@
 // Avvio, router su hash, intestazione e barra di navigazione.
-import { DEMO, PROVA } from './config.js';
+import { CONFIG, DEMO, PROVA } from './config.js';
 import { store, getSession, setSession, clearSession } from './store.js';
 import { now } from './clock.js';
 import { SEATS, shiftDay, shiftPart } from './logic.js';
-import { h, clear, copyText, fmtDayTime, icon, rose, toast } from './ui/dom.js';
+import { h, clear, fmtDayTime, icon, rose } from './ui/dom.js';
+import { buildSchedule } from './schedule.js';
 import * as join from './ui/join.js';
 import * as lobby from './ui/lobby.js';
 import * as mission from './ui/mission.js';
@@ -27,14 +28,14 @@ const ctx = {
   async aiContext() {
     const st = ctx.state;
     const mine = st.mine;
-    const day = shiftDay(mine.shift);
-    const part = shiftPart(mine.shift);
+    const shift = st.slot?.shift || null;
+    const day = shift ? shiftDay(shift) : null;
     let stops = [];
     try { stops = (await store.getPlan(ctx.code, ctx.seat, ctx.seat)).plan?.stops || []; } catch { /* senza tappe salvate si va avanti */ }
     return {
-      zone: mine.zone, shiftKey: mine.shift, shift: st.trip.shifts[mine.shift],
+      zone: mine.zone, shiftKey: shift, shift: shift ? st.trip.shifts[shift] : null,
       name: st.trip.names[SEATS.indexOf(ctx.seat)],
-      handoff: part === 'B' && st.handoffs?.[day]?.label !== 'Nessun piano' ? st.handoffs?.[day] || null : null,
+      handoff: shift && shiftPart(shift) === 'B' && st.handoffs?.[day]?.label !== 'Nessun piano' ? st.handoffs?.[day] || null : null,
       stops,
     };
   },
@@ -61,8 +62,9 @@ function message(title, text, button, ic = 'CircleAlert') {
 function start() {
   stopWatch();
   unmount();
-  const s = getSession();
+  let s = getSession();
   ctx.state = null;
+  if (s && s.code !== CONFIG.tripId) { clearSession(); s = null; } // sessioni di versioni precedenti (viaggi con codice)
   if (!s) { ctx.code = ctx.seat = null; route(); chrome(); return; }
   ctx.code = s.code; ctx.seat = s.seat;
   message('Carico il viaggio...', '', null, 'Compass');
@@ -78,9 +80,18 @@ function onState(st) {
     return;
   }
   ctx.state = st;
+  autoSchedule(st);
   if (!st.trip) { message('Viaggio non trovato', 'Il codice non corrisponde a nessun viaggio.', h('button', { class: 'btn btn--primary', type: 'button', onclick: leave }, 'Torna all\'ingresso'), 'CircleHelp'); return; }
   if (!current) route(); else current.view.update?.(st);
   chrome();
+}
+
+// Quando i 4 riassunti sono pronti, il primo client che se ne accorge assegna i turni (la transazione evita doppioni)
+let scheduling = false;
+function autoSchedule(st) {
+  if (!st.drawn || st.scheduled || scheduling || !SEATS.every((x) => st.summaries?.[x])) return;
+  scheduling = true;
+  buildSchedule(st.summaries).then((r) => store.writeSchedule(ctx.code, r)).catch(() => {}).finally(() => { scheduling = false; });
 }
 
 function leave() {
@@ -130,7 +141,6 @@ function chrome() {
   const right = h('div', { class: 'appbar-actions' });
   if (ctx.code) {
     right.append(
-      h('button', { class: 'trip-code', type: 'button', title: 'Copia il codice del viaggio', 'aria-label': `Copia il codice del viaggio ${ctx.code}`, onclick: async () => { toast((await copyText(ctx.code)) ? 'Codice copiato' : 'Copialo a mano', { icon: 'Copy' }); } }, icon('Copy', { size: 16 }), h('span', null, ctx.code)),
       h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': 'Esci dal viaggio', onclick: leave }, icon('LogOut')));
   }
   bits.push(right);

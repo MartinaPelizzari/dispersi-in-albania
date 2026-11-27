@@ -4,6 +4,7 @@ import { now } from '../clock.js';
 import { SEATS } from '../logic.js';
 import { ZONES } from '../zone.js';
 import { h, clear, SHIFT_NAMES, hours, levelBadge, icon, avatar, zoneTag } from './dom.js';
+import { TAG_LABELS } from '../logic.js';
 import { routesMap } from './map.js';
 
 export function mount(root, ctx) {
@@ -23,9 +24,11 @@ export function mount(root, ctx) {
     fetching.add(s);
     const at = Date.now();
     try {
-      const a = s === ctx.seat ? { assign: ctx.state.mine } : await ctx.store.getAssign(ctx.code, s, ctx.seat);
+      // altrui: prima il turno (si apre a turno iniziato o a voto unanime), poi fetta e piano
+      const sl = s === ctx.seat ? { slot: ctx.state.slot } : await ctx.store.getSlot(ctx.code, s, ctx.seat);
+      const a = sl.secret ? sl : (s === ctx.seat ? { assign: ctx.state.mine } : await ctx.store.getAssign(ctx.code, s, ctx.seat));
       if (a.secret) info[s] = { secret: true, at };
-      else info[s] = { assign: a.assign, plan: await ctx.store.getPlan(ctx.code, s, ctx.seat), at };
+      else info[s] = { assign: a.assign, slot: sl.slot || null, plan: await ctx.store.getPlan(ctx.code, s, ctx.seat), at };
     } catch { info[s] = { secret: true, at }; }
     fetching.delete(s);
     render();
@@ -50,11 +53,12 @@ export function mount(root, ctx) {
       if (a) open++;
       // finché non è rivelato si riprova (al massimo ogni 25 s); un piano già letto si ricarica finché il turno non è finito
       const stale = !x || Date.now() - x.at > 25000 || forced;
-      if (stale && (!a || now() < new Date(st.trip.shifts[a.shift].end))) load(s);
-      const sh = a ? st.trip.shifts[a.shift] : null;
+      if (stale && (!a || !x.slot || now() < new Date(st.trip.shifts[x.slot.shift].end))) load(s);
+      const sl = x?.slot;
+      const sh = sl ? st.trip.shifts[sl.shift] : null;
       const p = a ? x.plan : null;
       const stops = p?.plan?.stops || [];
-      if (stops.length) items.push({ label: `${st.trip.names[i]}: ${SHIFT_NAMES[a.shift]}`, zone: a.zone, stops });
+      if (stops.length) items.push({ label: `${st.trip.names[i]}${sl ? `: ${SHIFT_NAMES[sl.shift]}` : ''}`, zone: a.zone, stops });
       const head = h('div', { class: 'person-card-head' }, avatar(st.trip.names[i]), h('h2', null, st.trip.names[i], s === ctx.seat ? ' (tu)' : ''));
       if (!a) {
         cards.push(h('section', { class: 'person-card is-sealed' }, head,
@@ -65,14 +69,14 @@ export function mount(root, ctx) {
       head.append(zoneTag(a.zone));
       cards.push(h('section', { class: 'person-card is-open', 'data-zone': a.zone },
         head,
-        h('p', { class: 'eyebrow' }, `${SHIFT_NAMES[a.shift]}, ${hours(sh)}`),
+        h('p', { class: 'eyebrow' }, sl ? `${SHIFT_NAMES[sl.shift]}, ${hours(sh)}` : 'Turno da decidere'),
         !p ? h('p', { class: 'hint' }, 'Carico...')
           : p.secret ? h('p', { class: 'hint' }, 'Piano ancora segreto.')
           : !stops.length ? h('p', { class: 'hint' }, 'Nessuna tappa inserita.')
           : h('ol', { class: 'timeline' }, stops.map((y, n) => h('li', { class: 'tl-item' },
-              h('span', { class: 'tl-time' }, y.time),
+              h('span', { class: 'tl-time' }, y.dur ? `${y.dur}'` : ''),
               h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
-              h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.note ? h('p', { class: 'tl-note' }, y.note) : null))))));
+              h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.tag ? h('p', { class: 'tl-clock' }, TAG_LABELS[y.tag] || '') : null, y.note ? h('p', { class: 'tl-note' }, y.note) : null))))));
     }
     const all = open === 4;
     const voters = SEATS.map((v) => avatar(st.trip.names[SEATS.indexOf(v)], votes.includes(v) ? 'is-voted' : ''));
@@ -91,7 +95,7 @@ export function mount(root, ctx) {
       h('div', { class: 'people' }, cards),
       all ? null : mapCard].filter(Boolean));
     // la mappa si ridisegna solo se cambiano gli itinerari visibili
-    const key = JSON.stringify(items.map((i) => [i.label, i.stops.map((y) => [y.lat, y.lng, y.time])]));
+    const key = JSON.stringify(items.map((i) => [i.label, i.stops.map((y) => [y.lat, y.lng, y.dur])]));
     if (!items.length) { map?.remove(); map = null; mapKey = ''; }
     else if (key !== mapKey) { map?.remove(); map = routesMap(mapEl, items); mapKey = key; }
     else map?.invalidateSize({ animate: false });

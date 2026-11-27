@@ -1,30 +1,47 @@
-// Editor delle tappe: ricerca luogo, verifica zona, vincoli di consegna, passaggio di consegne.
+// Editor delle tappe. Le tappe non hanno un orario: hanno una durata di sosta e un'etichetta facoltativa
+// (serve luce, meglio di sera, pasto). Il turno lo assegna l'app quando i 4 piani sono pronti; da quel momento il piano
+// mostra gli orari calcolati. "Il mio piano è pronto" pubblica un riassunto approssimato (aree e durate, mai le tappe).
 import { CONFIG } from '../config.js';
 import { now } from '../clock.js';
-import { shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, windowWarnings, tiranaMinutes } from '../logic.js';
+import {
+  shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, planTimeline, planSummary, durationWarnings, fmtDur,
+  cellPoint, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_B,
+} from '../logic.js';
 import { ZONES, classify, haversine } from '../zone.js';
 import { placesOf } from '../places.js';
 import * as geo from '../geo.js';
-import { h, clear, SHIFT_NAMES, hours, levelBadge, icon, zoneTag, toast } from './dom.js';
+import { h, clear, SHIFT_WHEN, levelBadge, icon, zoneTag, toast } from './dom.js';
 import { zoneMap } from './map.js';
 
 export const PROPOSAL_KEY = 'dispersi:proposal';
 
 export function mount(root, ctx) {
-  const st0 = ctx.state;
-  const mine = st0.mine;
-  const zone = mine.zone;
+  const zone = ctx.state.mine.zone;
   const z = ZONES[zone];
-  const part = shiftPart(mine.shift);
-  const day = shiftDay(mine.shift);
-  const shift = st0.trip.shifts[mine.shift];
-  const closed = now() >= new Date(shift.end);
-  const startMin = tiranaMinutes(shift.start);
   let stops = [];
   let dirty = false;
   let map;
   let evalTimer;
   let evalSeq = 0;
+  let timeline = null; // { items, end } quando il turno è noto
+  let focusStop = null;
+  let modeKey = '';
+
+  // ---------- Modo corrente (dipende dallo stato condiviso) ----------
+  const mode = () => {
+    const st = ctx.state;
+    const shiftKey = st.slot?.shift || null;
+    const part = shiftKey ? shiftPart(shiftKey) : null;
+    const day = shiftKey ? shiftDay(shiftKey) : null;
+    const shift = shiftKey ? st.trip.shifts[shiftKey] : null;
+    const scheduled = !!shiftKey;
+    const ready = !!st.summaries?.[ctx.seat];
+    const closed = !!shift && now() >= new Date(shift.end);
+    const locked = closed || (ready && !scheduled);
+    const ho = day && part === 'B' && st.handoffs?.[day] && st.handoffs[day].label !== 'Nessun piano' ? st.handoffs[day] : null;
+    return { st, shiftKey, part, day, shift, scheduled, ready, closed, locked, ho };
+  };
+  const keyOf = (m) => JSON.stringify([m.shiftKey, m.ready, m.ho && [m.ho.end, m.ho.cellLat, m.ho.cellLng]]);
 
   const view = h('div', { class: 'split' });
   root.append(view);
@@ -34,23 +51,18 @@ export function mount(root, ctx) {
   const searchBox = h('div', { class: 'stack' });
   const saveState = h('span', { class: 'savebar-state' }, 'Modifiche non salvate');
   const saveBtn = h('button', { class: 'btn btn--primary btn--lg btn--block', type: 'button', onclick: save }, 'Salva il piano');
-  const saveBar = h('div', { class: 'savebar', 'data-dirty': 'false' }, saveState, saveBtn);
+  const readyBtn = h('button', { class: 'btn btn--secondary btn--block', type: 'button', onclick: markReady }, icon('Flag'), 'Il mio piano è pronto');
+  const reopenBtn = h('button', { class: 'btn btn--ghost btn--block', type: 'button', onclick: reopen }, icon('Undo2'), 'Riapri il piano');
+  const readyNote = h('p', { class: 'alert alert--ok', role: 'status' }, 'Il tuo piano è pronto. Aspettiamo gli altri: quando lo saranno tutti, l\'app assegna i turni.');
+  const saveBar = h('div', { class: 'savebar', 'data-dirty': 'false' }, saveState, saveBtn, readyBtn, readyNote, reopenBtn);
   const mapBox = h('div', { class: 'map map--sm', role: 'img', 'aria-label': 'Mappa delle tue tappe' });
   const title = h('h1', { tabindex: '-1' }, 'Le tue tappe');
-  let focusStop = null;
+  const subtitle = h('span', { class: 'eyebrow' });
   const setDirty = (d) => { dirty = d; saveBar.dataset.dirty = String(d); };
-
-  const sorted = () => [...stops].sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const changed = () => { setDirty(true); renderList(); scheduleEval(); };
 
-  function defaultTime() {
-    const last = sorted().at(-1);
-    const t = last ? parseHM(last.time) + 90 : startMin + 60;
-    return fmtHM(Math.min(t, 23 * 60 + 55));
-  }
-
   function addStop(p, check) {
-    const stop = { name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), time: p.time || defaultTime(), note: p.note || '', check: check.level };
+    const stop = { name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), dur: p.dur || 60, tag: p.tag || '', note: p.note || '', check: check.level };
     stops.push(stop);
     focusStop = stop;
     toast('Tappa aggiunta', { icon: 'MapPin' });
@@ -63,8 +75,10 @@ export function mount(root, ctx) {
   }
 
   function renderSearch() {
+    const m = mode();
     clear(searchBox);
-    if (closed) { searchBox.append(h('p', { class: 'alert alert--info' }, 'Il turno è finito: il piano non si può più modificare.')); return; }
+    if (m.closed) { searchBox.append(h('p', { class: 'alert alert--info' }, 'Il turno è finito: il piano non si può più modificare.')); return; }
+    if (m.locked) { searchBox.append(h('p', { class: 'alert alert--info' }, 'Il piano è pronto. Per modificarlo riaprilo.')); return; }
     const q = h('input', { id: 'q', type: 'search', placeholder: 'es. Berat, castello di Krujë...', autocomplete: 'off' });
     const results = h('div', { class: 'stack', 'aria-live': 'polite' });
     async function run(e) {
@@ -118,100 +132,158 @@ export function mount(root, ctx) {
   function marker(ic, text) {
     return h('li', { class: 'tl-item tl-item--marker' }, h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, icon(ic))), h('div', { class: 'tl-body' }, text));
   }
+  const select = (id, label, options, value, disabled, onchange) => [
+    h('label', { for: id, class: 'sr' }, label),
+    h('select', { id, disabled, onchange }, options.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value) }, t))),
+  ];
+
   function renderList() {
+    const m = mode();
     clear(listBox);
-    const list = sorted();
-    if (!list.length) {
+    if (!stops.length) {
       listBox.append(h('div', { class: 'empty', 'data-zone': zone },
         h('span', { class: 'empty-icon' }, icon('MapPinned')),
         h('h3', null, 'Ancora nessuna tappa'),
         h('p', null, 'Cerca un luogo qui sotto o chiedi aiuto all\'AI.'),
         h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: () => ctx.go('/chat') }, icon('Sparkles', { size: 16 }), 'Chiedi all\'AI')));
     } else {
-      const ho = ctx.state.handoffs?.[day];
-      const first = part === 'B' && ho && ho.label !== 'Nessun piano' ? `L'auto ti aspetta vicino a ${ho.label}, dalle ${ho.end}` : 'Partenza da Tirana';
-      const last = part === 'A' ? 'Fine turno, 15:00: consegna dell\'auto' : 'Rientro a Tirana entro le 23:30';
+      const first = m.part === 'B' && m.ho ? `L'auto ti aspetta vicino a ${m.ho.label}, dalle ${m.ho.end}` : (m.scheduled ? 'Partenza da Tirana' : 'Partenza: da Tirana (mattina) o da un\'area vicina (pomeriggio)');
+      const last = m.part === 'A' ? 'Fine turno, 15:00: consegna dell\'auto' : m.part === 'B' ? 'Rientro a Tirana entro le 23:30' : 'Fine del piano: l\'app deciderà il turno';
       let fresh = null;
-      const items = list.map((s, i) => {
-        const idx = stops.indexOf(s);
+      const items = stops.map((s, i) => {
+        const t = timeline?.items[i];
         const li = h('li', { class: 'tl-item' + (s === focusStop ? ' is-new' : '') },
           h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, i + 1)),
           h('div', { class: 'tl-body' },
-            h('div', { class: 'tl-title' },
-              h('label', { for: `t${idx}`, class: 'sr' }, `Orario di ${s.name}`),
-              h('input', { id: `t${idx}`, class: 'time-pill', type: 'time', value: s.time, disabled: closed, onchange: (e) => { s.time = e.target.value; changed(); } }),
-              levelBadge(s.check),
-              closed ? null : h('button', { class: 'btn btn--ghost btn--icon is-danger tl-remove', type: 'button', 'aria-label': `Togli ${s.name}`, onclick: () => { stops.splice(idx, 1); changed(); } }, icon('Trash2'))),
-            h('strong', { class: 'tl-name' }, s.name),
-            h('label', { for: `o${idx}`, class: 'sr' }, `Note su ${s.name}`),
-            h('input', { id: `o${idx}`, class: 'input--quiet', type: 'text', value: s.note, disabled: closed, placeholder: 'Note (pranzo, cosa vedere...)', onchange: (e) => { s.note = e.target.value; setDirty(true); } })));
+            h('div', { class: 'tl-title' }, h('strong', { class: 'tl-name' }, s.name), levelBadge(s.check)),
+            t ? h('span', { class: 'tl-clock' }, `Arrivo ${fmtHM(Math.round(t.arrive))} · parti ${fmtHM(Math.round(t.depart))}`) : null,
+            h('div', { class: 'stop-fields' },
+              select(`d${i}`, `Durata della sosta a ${s.name}`, DURATIONS.map((d) => [d, `${d} min`]), s.dur, m.locked, (e) => { s.dur = Number(e.target.value); changed(); }),
+              select(`g${i}`, `Etichetta di ${s.name}`, [['', 'Nessuna etichetta'], ...TAGS.map((g) => [g, TAG_LABELS[g]])], s.tag, m.locked, (e) => { s.tag = e.target.value; changed(); })),
+            h('label', { for: `o${i}`, class: 'sr' }, `Note su ${s.name}`),
+            h('input', { id: `o${i}`, class: 'input--quiet', type: 'text', value: s.note, disabled: m.locked, placeholder: 'Note (cosa vedere, cosa mangiare...)', onchange: (e) => { s.note = e.target.value; setDirty(true); } }),
+            m.locked ? null : h('div', { class: 'row between' },
+              h('span', { class: 'stop-move' },
+                h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': `Sposta su ${s.name}`, disabled: i === 0, onclick: () => { [stops[i - 1], stops[i]] = [stops[i], stops[i - 1]]; changed(); } }, icon('ChevronUp')),
+                h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': `Sposta giù ${s.name}`, disabled: i === stops.length - 1, onclick: () => { [stops[i + 1], stops[i]] = [stops[i], stops[i + 1]]; changed(); } }, icon('ChevronDown'))),
+              h('button', { class: 'btn btn--ghost btn--icon is-danger tl-remove', type: 'button', 'aria-label': `Togli ${s.name}`, onclick: () => { stops.splice(i, 1); changed(); } }, icon('Trash2')))));
         if (s === focusStop) fresh = li;
         return li;
       });
       listBox.append(h('ol', { class: 'timeline timeline--edit', 'data-zone': zone }, marker('House', first), items, marker('Car', last)));
-      if (fresh) { fresh.querySelector('input[type="time"]').focus({ preventScroll: false }); focusStop = null; }
+      if (fresh) { fresh.querySelector('select').focus(); focusStop = null; }
     }
-    saveBtn.disabled = closed;
     drawMap();
+    renderBar();
   }
 
   function drawMap() {
     if (map) map.remove();
-    map = zoneMap(mapBox, zone, { stops: sorted() });
+    map = zoneMap(mapBox, zone, { stops });
   }
 
-  // ---------- Vincoli ----------
+  function renderBar() {
+    const m = mode();
+    saveBtn.disabled = m.locked;
+    saveBtn.hidden = m.locked && !m.closed ? true : false;
+    readyBtn.hidden = m.scheduled || m.ready || m.closed;
+    readyBtn.disabled = !stops.length;
+    readyNote.hidden = !(m.ready && !m.scheduled);
+    reopenBtn.hidden = !(m.ready && !m.scheduled);
+    subtitle.textContent = m.scheduled ? `Il tuo piano va ${SHIFT_WHEN[m.shiftKey]}` : 'Turno da decidere';
+  }
+
+  // ---------- Misure e vincoli ----------
+  const driveMemo = new Map();
+  async function drive(a, b) {
+    const k = [a.lat, a.lng, b.lat, b.lng].map((x) => x.toFixed(3)).join();
+    if (!driveMemo.has(k)) driveMemo.set(k, await geo.drive(a, b));
+    return driveMemo.get(k);
+  }
+
+  // Guida tra tappe, riassunto e (se il turno è noto) orari calcolati
+  async function measure() {
+    const m = mode();
+    const between = [];
+    let approx = false;
+    for (let i = 1; i < stops.length; i++) { const d = await drive(stops[i - 1], stops[i]); between.push(Math.round(d.min)); approx ||= d.approx; }
+    const summary = stops.length ? planSummary(stops, between) : null;
+    let tl = null;
+    let back = null;
+    if (m.scheduled && stops.length) {
+      const startMin = m.part === 'A' ? 9 * 60 : Math.max(15 * 60, m.ho ? parseHM(m.ho.end) : 0);
+      const from = m.part === 'B' && m.ho ? cellPoint({ lat: m.ho.cellLat, lng: m.ho.cellLng }) : CONFIG.center;
+      const appr = await drive(from, stops[0]);
+      tl = planTimeline(stops, startMin, [Math.round(appr.min), ...between]);
+      back = await drive(stops.at(-1), CONFIG.center);
+      approx ||= appr.approx || back.approx;
+    }
+    return { summary, between, tl, back, approx };
+  }
+
   function scheduleEval() { clearTimeout(evalTimer); evalTimer = setTimeout(evaluate, 700); }
 
   async function evaluate() {
     const seq = ++evalSeq;
-    const list = sorted();
-    const out = [h('h2', null, 'Vincoli di consegna')];
-    if (!list.length) {
-      out.push(h('p', { class: 'hint' }, part === 'A' ? 'Quando hai le tappe, controllo che l\'auto sia entro ' + CONFIG.handoffMaxMin + ' minuti da Tirana alle 15:00.' : 'Quando hai le tappe, controllo che si rientri a Tirana entro le 23:30.'));
+    const m = mode();
+    const out = [h('h2', null, 'Durata e vincoli')];
+    if (!stops.length) {
+      timeline = null;
+      out.push(h('p', { class: 'hint' }, 'Quando hai le tappe, calcolo la durata del piano e controllo che entri in un turno.'));
       return paint(out);
     }
-    const last = list.at(-1);
-    const endMin = parseHM(last.time) + CONFIG.stopMin;
-    const warnings = windowWarnings(list, shift);
-    let info = '';
-    try {
-      if (part === 'A') {
-        const d = await geo.drive(last, CONFIG.center);
-        if (seq !== evalSeq) return;
-        info = `Dall'ultima tappa a Tirana: circa ${Math.round(d.min)} minuti${d.approx ? ' (stima)' : ''}. Fine turno stimata: ${fmtHM(endMin)}.`;
-        warnings.push(...checkConstraints({ kind: 'A', endMin, driveMin: d.min }).warnings);
-      } else {
-        const d = await geo.drive(last, CONFIG.center);
-        if (seq !== evalSeq) return;
-        info = `Rientro a Tirana dall'ultima tappa: circa ${Math.round(d.min)} minuti${d.approx ? ' (stima)' : ''}. Arrivo stimato: ${fmtHM(Math.round(endMin + d.min))}.`;
-        warnings.push(...checkConstraints({ kind: 'B', endMin, driveMin: d.min }).warnings);
-      }
-    } catch { info = 'Non riesco a calcolare i tempi di guida adesso.'; }
-    out.push(h('p', null, info));
+    let r;
+    try { r = await measure(); } catch { out.push(h('p', null, 'Non riesco a calcolare i tempi di guida adesso.')); return paint(out); }
+    if (seq !== evalSeq) return;
+    const hadTimeline = !!timeline;
+    timeline = r.tl;
+    const warnings = [];
+    const soste = stops.reduce((a, s) => a + s.dur, 0);
+    out.push(h('p', null, `Durata stimata: ${fmtDur(r.summary.durMin)} (soste ${fmtDur(soste)}, guida tra le tappe ${fmtDur(r.between.reduce((a, b) => a + b, 0))})${r.approx ? ', tempi di guida stimati' : ''}.`));
+    if (!m.scheduled) {
+      warnings.push(...durationWarnings(r.summary.durMin));
+      if (r.summary.lightMin && r.summary.durMin > 6 * 60) warnings.push('Con soste "serve luce" un piano così lungo finirebbe dopo il tramonto: meglio accorciarlo.');
+    } else {
+      const end = r.tl.end;
+      out.push(h('p', null, `Fine stimata: ${fmtHM(Math.round(end))}. Rientro a Tirana dall'ultima tappa: circa ${Math.round(r.back.min)} minuti.`));
+      warnings.push(...checkConstraints({ kind: m.part, endMin: end, driveMin: r.back.min }).warnings);
+      stops.forEach((s, i) => {
+        const t = r.tl.items[i];
+        if (s.tag === 'luce' && t.depart > SUNSET) warnings.push(`"${s.name}" richiede la luce del giorno ma ci arrivi verso le ${fmtHM(Math.round(t.arrive))}: il sole tramonta verso le 16:00.`);
+        if (s.tag === 'sera' && t.arrive < EVENING_FROM) warnings.push(`"${s.name}" è meglio di sera ma ci arrivi verso le ${fmtHM(Math.round(t.arrive))}.`);
+      });
+    }
     out.push(warnings.length
       ? h('div', { class: 'alert alert--warn' }, h('ul', null, warnings.map((w) => h('li', null, w))))
       : h('p', { class: 'alert alert--ok' }, 'Tutto in regola.'));
-    out.push(h('p', { class: 'hint' }, `La fine del turno si stima come orario dell'ultima tappa più ${CONFIG.stopMin} minuti di sosta. Gli avvisi non bloccano il salvataggio.`));
+    out.push(h('p', { class: 'hint' }, 'Gli avvisi non bloccano il salvataggio.'));
     paint(out);
+    if (!!r.tl !== hadTimeline || r.tl) renderList(); // aggiorna gli orari accanto alle tappe
   }
   function paint(nodes) { clear(constraintBox); constraintBox.append(...nodes); }
 
-  // ---------- Salvataggio e passaggio di consegne ----------
+  // ---------- Salvataggio, "pronto" e passaggio di consegne ----------
+  const plain = () => stops.map((s) => ({ name: s.name, lat: s.lat, lng: s.lng, dur: s.dur, tag: s.tag, note: s.note, check: s.check }));
+
   async function save() {
-    if (closed) return;
+    const m = mode();
+    if (m.locked) return;
     saveBtn.disabled = true;
     notice.textContent = '';
     notice.className = 'alert';
     try {
-      stops = sorted();
-      await ctx.store.savePlan(ctx.code, ctx.seat, mine.shift, stops);
+      await ctx.store.savePlan(ctx.code, ctx.seat, plain());
       let extra = '';
-      if (part === 'A') extra = stops.length ? await publishHandoff() : await publishEmptyHandoff();
+      if (stops.length && (m.ready || m.scheduled)) { // dopo la pianificazione le modifiche aggiornano il riassunto
+        const r = await measure();
+        await ctx.store.saveSummary(ctx.code, ctx.seat, r.summary);
+        if (m.part === 'A') extra = await publishHandoff(r);
+      } else if (m.part === 'A' && !stops.length) extra = await publishEmptyHandoff();
       setDirty(false);
       notice.className = 'alert alert--ok';
       notice.textContent = `Piano salvato.${extra}`;
       toast('Piano salvato');
+      scheduleEval();
     } catch (e) {
       notice.className = 'alert';
       notice.textContent = `Non sono riuscito a salvare: ${e.message}`;
@@ -219,20 +291,43 @@ export function mount(root, ctx) {
     saveBtn.disabled = false;
   }
 
+  async function markReady() {
+    if (!stops.length) return;
+    readyBtn.disabled = true;
+    notice.textContent = '';
+    notice.className = 'alert';
+    try {
+      const r = await measure();
+      if (r.summary.durMin > LIMIT_B) { notice.textContent = `Il piano dura ${fmtDur(r.summary.durMin)}: oltre 8 ore e mezza non entra in nessun turno. Accorcialo prima di dire che è pronto.`; readyBtn.disabled = false; return; }
+      await ctx.store.savePlan(ctx.code, ctx.seat, plain());
+      await ctx.store.saveSummary(ctx.code, ctx.seat, r.summary);
+      setDirty(false);
+      toast('Piano pronto', { icon: 'Flag' });
+    } catch (e) {
+      notice.textContent = `Non sono riuscito a segnare il piano come pronto: ${e.message}`;
+      readyBtn.disabled = false;
+    }
+  }
+
+  async function reopen() {
+    reopenBtn.disabled = true;
+    try { await ctx.store.deleteSummary(ctx.code, ctx.seat); toast('Piano riaperto', { icon: 'Undo2' }); } catch (e) { notice.className = 'alert'; notice.textContent = e.message; }
+    reopenBtn.disabled = false;
+  }
+
   // Piano A svuotato: il passaggio di consegne precedente non deve restare (le regole non permettono delete)
   async function publishEmptyHandoff() {
     const r = roundHandoff({ lat: CONFIG.center.lat, lng: CONFIG.center.lng, km: 0, min: 0, endMin: 15 * 60 });
-    await ctx.store.saveHandoff(ctx.code, day, { ...r, label: 'Nessun piano' });
+    await ctx.store.saveHandoff(ctx.code, mode().day, { ...r, label: 'Nessun piano' });
     return ' Chi guida dopo di te vede che non c\'è ancora un piano.';
   }
 
-  async function publishHandoff() {
+  async function publishHandoff(r) {
     const last = stops.at(-1);
-    const [d, label] = await Promise.all([geo.drive(CONFIG.center, last), geo.reverseLabel(last.lat, last.lng)]);
-    const endMin = parseHM(last.time) + CONFIG.stopMin;
-    const r = roundHandoff({ lat: last.lat, lng: last.lng, km: d.km, min: d.min, endMin });
-    await ctx.store.saveHandoff(ctx.code, day, { ...r, label: label.slice(0, 40) });
-    return ` Chi guida dopo di te vede solo un'area approssimata (${label}) e l'orario di consegna${r.late ? ', con l\'avviso che finisci dopo le 15:00' : ''}.`;
+    const [d, label] = await Promise.all([drive(CONFIG.center, last), geo.reverseLabel(last.lat, last.lng)]);
+    const out = roundHandoff({ lat: last.lat, lng: last.lng, km: d.km, min: d.min, endMin: r.tl.end });
+    await ctx.store.saveHandoff(ctx.code, mode().day, { ...out, label: label.slice(0, 40) });
+    return ` Chi guida dopo di te vede solo un'area approssimata (${label}) e l'orario di consegna${out.late ? ', con l\'avviso che finisci dopo le 15:00' : ''}.`;
   }
 
   // ---------- Proposte dall'AI ----------
@@ -245,8 +340,9 @@ export function mount(root, ctx) {
     let dropped = 0;
     for (const p of list) {
       const check = Number.isFinite(p.lat) && Number.isFinite(p.lng) ? classify(p, zone) : { ok: false };
-      if (check.ok) stops.push({ name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), time: /^\d{2}:\d{2}$/.test(p.time) ? p.time : defaultTime(), note: p.note || '', check: check.level });
-      else dropped++;
+      if (!check.ok) { dropped++; continue; }
+      const dur = DURATIONS.reduce((a, b) => (Math.abs(b - Number(p.dur)) < Math.abs(a - Number(p.dur)) ? b : a), 60);
+      stops.push({ name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), dur, tag: TAGS.includes(p.tag) ? p.tag : '', note: p.note || '', check: check.level });
     }
     setDirty(true);
     notice.textContent = `Inserite ${list.length - dropped} tappe proposte dall'AI${dropped ? `, ${dropped} scartate perché fuori fetta` : ''}. Controllale e salva.`;
@@ -258,25 +354,36 @@ export function mount(root, ctx) {
   view.append(
     h('div', { class: 'stack' },
       h('header', { class: 'page-head' },
-        h('div', { class: 'row' }, zoneTag(zone), h('span', { class: 'eyebrow' }, `${SHIFT_NAMES[mine.shift]}, ${hours(shift)}`)),
+        h('div', { class: 'row' }, zoneTag(zone), subtitle),
         title,
         h('p', { class: 'secret-note' }, 'Solo tu vedi queste tappe, fino alla rivelazione.')),
       listBox, searchBox),
     h('div', { class: 'split-aside' }, h('div', { class: 'map-card', 'data-zone': zone }, mapBox), constraintBox, notice, saveBar));
+  modeKey = keyOf(mode());
   renderSearch();
+  renderBar();
   drawMap();
-  saveBtn.disabled = closed;
-  paint([h('h2', null, 'Vincoli di consegna'), h('p', { class: 'hint' }, 'Carico il tuo piano...')]);
+  paint([h('h2', null, 'Durata e vincoli'), h('p', { class: 'hint' }, 'Carico il tuo piano...')]);
   listBox.prepend(h('span', { class: 'skeleton skeleton--card' }));
 
   ctx.store.getPlan(ctx.code, ctx.seat, ctx.seat).then((r) => {
-    if (r.plan?.stops) stops = r.plan.stops.map((s) => ({ ...s }));
+    if (r.plan?.stops) stops = r.plan.stops.map((s) => ({ dur: 60, tag: '', ...s }));
     const proposed = takeProposal();
     renderList();
+    renderBar();
     evaluate();
     if (proposed) title.focus();
     setDirty(dirty);
   }).catch((e) => { notice.className = 'alert'; notice.textContent = `Non riesco a leggere il tuo piano: ${e.message}`; });
 
-  return { update() {}, destroy() { clearTimeout(evalTimer); evalSeq++; map?.remove(); } };
+  return {
+    update() { // il turno è stato assegnato, o il piano è stato segnato pronto/riaperto
+      const k = keyOf(mode());
+      if (k === modeKey) return;
+      modeKey = k;
+      timeline = null;
+      renderSearch(); renderList(); renderBar(); evaluate();
+    },
+    destroy() { clearTimeout(evalTimer); evalSeq++; map?.remove(); },
+  };
 }

@@ -3,10 +3,10 @@
 // Come il backend vero, al client arriva solo la propria assegnazione; le altre si leggono con getAssign quando sono rivelate.
 import { CONFIG } from './config.js';
 import { now } from './clock.js';
-import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, genCode, pinHash, fail, SEATS } from './logic.js';
+import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, pinHash, fail, SEATS } from './logic.js';
 
 // Versione del formato dei dati demo: se cambia, lo stato vecchio (con tutte le assegnazioni in chiaro) viene svuotato.
-const VERSION = '2';
+const VERSION = '3';
 try {
   if (localStorage.getItem('dispersi-demo:version') !== VERSION) {
     for (const k of Object.keys(localStorage)) {
@@ -22,22 +22,24 @@ const write = (code, t) => {
   localStorage.setItem(key(code), JSON.stringify(t));
   window.dispatchEvent(new Event('dispersi-demo'));
 };
-const need = (code) => { const t = read(code); if (!t) throw fail('no-trip', 'Viaggio non trovato.'); return t; };
+// Il viaggio è uno solo: si crea da solo al primo accesso
+const need = (code) => {
+  let t = read(code);
+  if (!t) {
+    t = {
+      trip: { names: CONFIG.people, shifts: CONFIG.shifts, votes: {}, createdAt: now().toISOString() },
+      seats: {}, pins: {}, draw: null, assign: null, summary: {}, sched: null, slots: null, plans: {}, handoffs: {}, usage: {},
+    };
+    write(code, t);
+  }
+  return t;
+};
 const seatNum = (s) => Number(s.slice(1));
 
 export default {
-  async createTrip(names) {
-    const code = genCode();
-    write(code, {
-      trip: { names, shifts: CONFIG.shifts, votes: {}, createdAt: now().toISOString() },
-      seats: {}, pins: {}, draw: null, assign: null, plans: {}, handoffs: {}, usage: {},
-    });
-    return code;
-  },
-
   async peekTrip(code) {
-    const t = read(code);
-    return t ? { names: t.trip.names, seats: t.seats } : null;
+    const t = need(code);
+    return { names: t.trip.names, seats: t.seats };
   },
 
   async join(code, seat, pin) {
@@ -73,11 +75,13 @@ export default {
 
   watchTrip(code, seat, cb) {
     const emit = () => {
-      const t = read(code);
-      if (!t) return cb({ error: fail('no-trip', 'Viaggio non trovato.') });
+      const t = need(code);
       const handoffs = {};
-      for (const day of ['sat', 'sun']) if (canReadHandoff({ viewer: seat, day, assign: t.assign })) handoffs[day] = t.handoffs[day] || null;
-      cb({ trip: t.trip, seats: t.seats, drawn: !!t.draw, mine: (seat && t.assign?.[seat]) || null, handoffs });
+      for (const day of ['sat', 'sun']) if (canReadHandoff({ viewer: seat, day, slots: t.slots })) handoffs[day] = t.handoffs[day] || null;
+      cb({
+        trip: t.trip, seats: t.seats, drawn: !!t.draw, mine: (seat && t.assign?.[seat]) || null,
+        summaries: t.summary, scheduled: !!t.sched, slot: (seat && t.slots?.[seat]) || null, handoffs,
+      });
     };
     window.addEventListener('dispersi-demo', emit);
     window.addEventListener('storage', emit);
@@ -94,23 +98,53 @@ export default {
     write(code, t);
   },
 
+  async writeSchedule(code, { slots, handoffs }) {
+    const t = need(code);
+    if (t.sched) return;
+    t.slots = slots;
+    t.handoffs = Object.fromEntries(Object.entries(handoffs).map(([d, h]) => [d, { ...h, at: now().toISOString() }]));
+    t.sched = { at: now().toISOString(), done: true };
+    write(code, t);
+  },
+
+  async saveSummary(code, seat, summary) {
+    const t = need(code);
+    if (!t.draw) throw fail('not-drawn', 'Le fette non sono ancora state estratte.');
+    t.summary[seat] = { ...summary, at: now().toISOString() };
+    write(code, t);
+  },
+
+  async deleteSummary(code, seat) {
+    const t = need(code);
+    if (t.sched) throw fail('scheduled', 'I turni sono già stati assegnati: il piano non si può più riaprire.');
+    delete t.summary[seat];
+    write(code, t);
+  },
+
   async getAssign(code, owner, viewer) {
     const t = need(code);
-    const ok = canReadAssign({ viewer, owner, assign: t.assign, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
-    return ok ? { assign: t.assign[owner] } : { secret: true };
+    const ok = canReadAssign({ viewer, owner, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
+    return ok && t.assign?.[owner] ? { assign: t.assign[owner] } : { secret: true };
+  },
+
+  async getSlot(code, owner, viewer) {
+    const t = need(code);
+    const ok = canReadAssign({ viewer, owner, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
+    return ok && t.slots?.[owner] ? { slot: t.slots[owner] } : { secret: true };
   },
 
   async getPlan(code, owner, viewer) {
     const t = need(code);
-    const ok = canReadPlan({ viewer, owner, assign: t.assign, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
+    const ok = canReadPlan({ viewer, owner, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
     if (!ok) return { secret: true };
     return { plan: t.plans[owner] || null };
   },
 
-  async savePlan(code, seat, shiftKey, stops) {
+  async savePlan(code, seat, stops) {
     const t = need(code);
-    if (now() >= new Date(t.trip.shifts[shiftKey].end)) throw fail('closed', 'Il turno è finito: il piano non si può più modificare.');
-    t.plans[seat] = { shift: shiftKey, stops, updatedAt: now().toISOString() };
+    const sh = t.slots?.[seat]?.shift;
+    if (sh && now() >= new Date(t.trip.shifts[sh].end)) throw fail('closed', 'Il turno è finito: il piano non si può più modificare.');
+    t.plans[seat] = { stops, updatedAt: now().toISOString() };
     write(code, t);
   },
 

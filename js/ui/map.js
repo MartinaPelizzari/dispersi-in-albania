@@ -32,7 +32,7 @@ const flatIcon = (name, cls) => L.divIcon({
 
 function stopMarkers(map, stops, zone) {
   return stops.map((s, i) => L.marker([s.lat, s.lng], { icon: pinIcon(i + 1, '', zone), title: s.name })
-    .bindPopup(`<span class="mono">${esc(s.time || '')}</span> <strong>${esc(s.name)}</strong>`).addTo(map));
+    .bindPopup(`<span class="mono">${s.dur ? esc(s.dur) + ' min' : ''}</span> <strong>${esc(s.name)}</strong>`).addTo(map));
 }
 
 function home(map) {

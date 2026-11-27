@@ -25,6 +25,8 @@ export const clear = (el) => { while (el.firstChild) el.removeChild(el.firstChil
 
 export const SHIFT_NAMES = { satA: 'Sabato, turno A', satB: 'Sabato, turno B', sunA: 'Domenica, turno A', sunB: 'Domenica, turno B' };
 
+export const SHIFT_WHEN = { satA: 'sabato mattina, dalle 09:00', satB: 'sabato pomeriggio, dalle 15:00', sunA: 'domenica mattina, dalle 09:00', sunB: 'domenica pomeriggio, dalle 15:00' };
+
 export const lc = (s) => s.charAt(0).toLowerCase() + s.slice(1); // "Sabato, turno A" -> "sabato, turno A"
 
 export function hours(shift) {

@@ -2,6 +2,7 @@
 import { CONFIG } from '../config.js';
 import { chat, generatePlan, explainAiError } from '../ai.js';
 import { classify, ZONES } from '../zone.js';
+import { TAG_LABELS } from '../logic.js';
 import { h, clear, levelBadge, icon } from './dom.js';
 import { PROPOSAL_KEY } from './editor.js';
 
@@ -92,9 +93,9 @@ export function mount(root, ctx) {
   }
 
   const stopRow = (s, c, n) => h('li', { class: 'tl-item' },
-    h('span', { class: 'tl-time' }, s.time || ''),
+    h('span', { class: 'tl-time' }, s.dur ? `${s.dur}'` : ''),
     h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
-    h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, s.name), levelBadge(c)), s.note ? h('p', { class: 'tl-note' }, s.note) : null));
+    h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, s.name), levelBadge(c)), s.tag ? h('p', { class: 'tl-clock' }, TAG_LABELS[s.tag] || '') : null, s.note ? h('p', { class: 'tl-note' }, s.note) : null));
 
   async function makePlan() {
     if (busy) return;
@@ -135,7 +136,7 @@ export function mount(root, ctx) {
 
   root.append(h('div', { class: 'chat', 'data-zone': zone },
     h('div', { class: 'chat-head' },
-      h('div', { class: 'stack tight' }, h('h1', null, 'Assistente AI'), h('p', { class: 'secret-note' }, 'Conosce solo la tua fetta e il tuo turno')),
+      h('div', { class: 'stack tight' }, h('h1', null, 'Assistente AI'), h('p', { class: 'secret-note' }, 'Conosce solo la tua fetta e il tuo piano')),
       meter),
     planBtn,
     log, proposalBox, outNote,

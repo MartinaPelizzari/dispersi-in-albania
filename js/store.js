@@ -1,11 +1,11 @@
 // Interfaccia unica dei dati. Sceglie il backend: Firestore o localStorage (demo).
+// Il viaggio è uno solo (CONFIG.tripId, 4 persone fisse): `code` negli argomenti è sempre quell'id.
 // Metodi del backend (tutti async tranne watchTrip):
-//   createTrip(names) -> code            peekTrip(code) -> { names, seats } | null
-//   join(code, seat, pin) -> { resumed } (errori: bad-pin, other-seat, no-trip)
-//   watchTrip(code, seat, cb) -> unsub   cb({ trip, seats, drawn, mine, handoffs } | { error })
-//   runDraw(code) (scrive marcatore + assign/{s})   getAssign(code, owner, viewer) -> { assign } | { secret: true }
-//   getPlan(code, owner, viewer) -> { plan } | { secret: true }
-//   savePlan(code, seat, shiftKey, stops)  saveHandoff(code, day, handoff)  vote(code, seat)
+//   peekTrip(code) -> { names, seats } (crea il viaggio se manca)   join(code, seat, pin) -> { resumed }
+//   watchTrip(code, seat, cb) -> unsub   cb({ trip, seats, drawn, mine, summaries, scheduled, slot, handoffs } | { error })
+//   runDraw(code) (estrae le sole fette)   writeSchedule(code, { slots, handoffs })   saveSummary / deleteSummary(code, seat)
+//   getAssign / getSlot / getPlan(code, owner, viewer) -> { assign | slot | plan } | { secret: true }
+//   savePlan(code, seat, stops)  saveHandoff(code, day, handoff)  vote(code, seat)
 //   bumpUsage(code, seat, limit) -> n    getUsage(code, seat) -> n
 import { DEMO } from './config.js';
 

@@ -1,7 +1,7 @@
 // Sala d'attesa, estrazione e animazione di sorteggio (carte che si girano).
 import { SEATS } from '../logic.js';
 import { ZONES } from '../zone.js';
-import { h, clear, SHIFT_NAMES, lc, hours, icon, rose, avatar, ticket } from './dom.js';
+import { h, clear, icon, rose, avatar } from './dom.js';
 
 const seenKey = (code, seat) => `dispersi:seen-draw:${code}:${seat}`;
 const seen = (code, seat) => { try { return localStorage.getItem(seenKey(code, seat)) === '1'; } catch { return false; } };
@@ -31,8 +31,7 @@ export function mount(root, ctx) {
       h('div', { class: 'stack tight' }, h('span', { class: 'crew-name' }, names[SEATS.indexOf(s)]), h('span', { class: 'crew-state' }, s === ctx.seat ? 'Sei tu' : 'È dentro'))));
     for (let i = joined; i < 4; i++) crew.push(h('li', { class: 'out' }, avatar('?'), h('div', { class: 'stack tight' }, h('span', { class: 'crew-name' }, 'In attesa'), h('span', { class: 'crew-state' }, 'Non ancora entrato'))));
     return [
-      h('div', { class: 'stack' }, h('h1', null, 'Sala d\'attesa'), h('p', { class: 'hint' }, 'L\'estrazione si fa una volta sola, quando ci siete tutti e 4. Dai il codice agli altri.')),
-      ticket(ctx.code),
+      h('div', { class: 'stack' }, h('h1', null, 'Sala d\'attesa'), h('p', { class: 'hint' }, 'L\'estrazione si fa una volta sola, quando ci siete tutti e 4. Chi manca deve ancora entrare dal proprio telefono.')),
       h('ul', { class: 'crew', 'aria-label': 'Chi è dentro' }, crew),
       h('p', { class: 'note center', role: 'status' }, `${joined} su 4 a bordo${joined < 4 ? `. ${missing}.` : ''}`),
       msg, btn,
@@ -58,8 +57,8 @@ export function mount(root, ctx) {
         h('div', { class: 'face face--front' },
           h('div', { class: 'mission-top' }, h('span', { class: 'eyebrow' }, 'A te'), h('span', { class: 'zone-disc', 'aria-hidden': 'true' }, z.key)),
           h('span', { class: 'face-zone' }, z.name),
-          h('span', { class: 'face-shift' }, SHIFT_NAMES[mine.shift]),
-          h('span', { class: 'face-hours mono' }, hours(st.trip.shifts[mine.shift])))),
+          h('span', { class: 'face-shift' }, 'Il turno lo decide l\'app'),
+          h('span', { class: 'face-hours mono' }, 'dopo i vostri piani'))),
       h('p', { class: 'draw-card-name' }, 'Tu'));
     const others = SEATS.filter((s) => s !== ctx.seat).map((s, n) => h('div', { class: 'draw-card secret', role: 'listitem', style: `--i:${n + 1}` },
       h('div', { class: 'draw-card-inner' }, back()),
@@ -75,7 +74,7 @@ export function mount(root, ctx) {
     at(2100, () => mineCard.classList.add('is-flipped'));
     at(3100, () => {
       others.forEach((c) => c.classList.add('is-sealed'));
-      live.textContent = `Hai pescato: fetta ${z.name}, ${lc(SHIFT_NAMES[mine.shift])}.`;
+      live.textContent = `Hai pescato: fetta ${z.name}.`;
     });
     at(3600, () => { go.hidden = false; go.focus(); });
   }

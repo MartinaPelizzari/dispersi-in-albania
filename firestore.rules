@@ -13,16 +13,32 @@ service cloud.firestore {
   function member() { return signed() && owns(me()); }
   function assign(s) { return get(/databases/$(db)/documents/trips/$(t)/assign/$(s)).data; }
   function assignAfter(s) { return getAfter(/databases/$(db)/documents/trips/$(t)/assign/$(s)).data; }
-  function SEATS() { return ['s1','s2','s3','s4']; }
-  function changedOnly(k) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(k); }
-  // Le 4 assegnazioni, come saranno dopo il batch, sono una permutazione valida di fette e turni.
-  // Ogni documento è letto una sola volta (limite di 10 accessi per richiesta).
+  function slot(s) { return get(/databases/$(db)/documents/trips/$(t)/slot/$(s)).data; }
+  function slotAfter(s) { return getAfter(/databases/$(db)/documents/trips/$(t)/slot/$(s)).data; }
+  function hasSummary(s) { return exists(/databases/$(db)/documents/trips/$(t)/summary/$(s)); }
+  // Appartenenza "leggera" (1 lettura invece di 2) per le scritture del batch di pianificazione.
+  function memberLite() { return signed() && exists(/databases/$(db)/documents/trips/$(t)/members/$(uid())); }
+  function scheduled() { return exists(/databases/$(db)/documents/trips/$(t)/schedule/result); }
+  function PEOPLE() { return ['Eli','Marti','Cami','Nic']; }
+  // Le 4 fette, come saranno dopo il batch, sono una permutazione valida. Ogni documento è letto una sola volta (limite di 10 accessi).
   function validPerm() {
     let a1 = assignAfter('s1'); let a2 = assignAfter('s2'); let a3 = assignAfter('s3'); let a4 = assignAfter('s4');
-    return [a1.zone,a2.zone,a3.zone,a4.zone].toSet() == ['N','E','S','O'].toSet()
-      && [a1.shift,a2.shift,a3.shift,a4.shift].toSet() == ['satA','satB','sunA','sunB'].toSet(); }
-  // Il piano (e la fetta) del posto s sono rivelati: turno iniziato oppure voto unanime.
-  function revealed(s) { return request.time >= trip().shifts[assign(s).shift].start || trip().votes.size() == 4; }
+    return [a1.zone,a2.zone,a3.zone,a4.zone].toSet() == ['N','E','S','O'].toSet(); }
+  // Idem per i 4 turni (slot).
+  function validSlots() {
+    let a1 = slotAfter('s1'); let a2 = slotAfter('s2'); let a3 = slotAfter('s3'); let a4 = slotAfter('s4');
+    return [a1.shift,a2.shift,a3.shift,a4.shift].toSet() == ['satA','satB','sunA','sunB'].toSet(); }
+  // Fetta, turno e piano del posto s sono rivelati: turno assegnato iniziato oppure voto unanime.
+  function revealed(s) { return request.time >= trip().shifts[slot(s).shift].start || trip().votes.size() == 4; }
+  function validCell(c) { return c.keys().hasOnly(['lat','lng']) && c.lat is int && c.lng is int
+    && c.lat >= 780 && c.lat <= 870 && c.lng >= 370 && c.lng <= 430; }
+  // Riassunto del piano: SOLO aree approssimate (celle da 0,05 gradi) e durate. Limite noto: lo legge ogni membro.
+  function validSummary(x) { return x.keys().hasOnly(['startCell','endCell','durMin','lightMin','eveningMin','hasMeal','at'])
+    && validCell(x.startCell) && validCell(x.endCell)
+    && x.durMin is int && x.durMin % 10 == 0 && x.durMin > 0 && x.durMin <= 900
+    && x.lightMin is int && x.lightMin >= 0 && x.lightMin <= 900
+    && x.eveningMin is int && x.eveningMin >= 0 && x.eveningMin <= 900
+    && x.hasMeal is bool && x.at == request.time; }
   function validShifts(s) { return s.keys().hasOnly(['satA','satB','sunA','sunB'])
     && s.satA.start == timestamp.value(1796457600000)
     && s.satA.end == timestamp.value(1796479200000)
@@ -38,8 +54,8 @@ service cloud.firestore {
     && h.late is bool && h.label is string && h.label.size() <= 40 && h.end.matches('^1[0-5]:[0-5]0$') && h.at == request.time; }
 
   allow get: if signed();
-  allow create: if signed() && request.resource.data.keys().hasOnly(['names','shifts','votes','createdAt'])
-    && request.resource.data.names.size() == 4 && request.resource.data.votes == {}
+  allow create: if signed() && t == 'dispersi-2026' && request.resource.data.keys().hasOnly(['names','shifts','votes','createdAt'])
+    && request.resource.data.names == PEOPLE() && request.resource.data.votes == {}
     && validShifts(request.resource.data.shifts);
   allow update: if member() && changedOnly(['votes'])
     && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
@@ -71,26 +87,50 @@ service cloud.firestore {
       && request.resource.data.keys().hasOnly(['at','done']) && request.resource.data.at == request.time
       && request.resource.data.done == true && validPerm();
     allow update, delete: if false; }
-  // Ognuno legge solo la propria assegnazione, finché non è rivelata. Solo creazione, nello stesso batch del marcatore.
+  // assign/{s}: SOLO la fetta, {zone}. Il titolare la legge sempre, gli altri membri quando è rivelata. Solo creazione, nel batch del marcatore.
   match /assign/{s} {
     allow get: if owns(s) || (member() && revealed(s));
     allow list: if false;
     allow create: if s in SEATS() && member()
       && existsAfter(/databases/$(db)/documents/trips/$(t)/draw/result)
-      && request.resource.data.keys().hasOnly(['zone','shift'])
+      && request.resource.data.keys().hasOnly(['zone'])
       && request.resource.data.zone in ['N','E','S','O']
-      && request.resource.data.shift in ['satA','satB','sunA','sunB']
       && validPerm();
+    allow update, delete: if false; }
+  // summary/{s}: riassunto del piano, leggibile dai membri (serve a calcolare i turni). Si scrive dopo l'estrazione delle fette.
+  match /summary/{s} {
+    allow read: if member();
+    allow create, update: if owns(s) && drawn() && validSummary(request.resource.data);
+    allow delete: if owns(s) && !scheduled(); }
+  // schedule/result: marcatore "i turni sono stati assegnati". Si crea solo con i 4 riassunti e i 4 slot nello stesso batch.
+  match /schedule/{d} {
+    allow read: if member();
+    allow create: if d == 'result' && memberLite() && hasSummary('s1') && hasSummary('s2') && hasSummary('s3') && hasSummary('s4')
+      && request.resource.data.keys().hasOnly(['at','done']) && request.resource.data.at == request.time
+      && request.resource.data.done == true && validSlots();
+    allow update, delete: if false; }
+  // slot/{s}: il turno {shift} di ogni posto, calcolato dall'app. Il titolare lo legge sempre, gli altri quando è rivelato.
+  match /slot/{s} {
+    allow get: if owns(s) || (member() && revealed(s));
+    allow list: if false;
+    allow create: if s in SEATS() && memberLite()
+      && existsAfter(/databases/$(db)/documents/trips/$(t)/schedule/result)
+      && request.resource.data.keys().hasOnly(['shift'])
+      && request.resource.data.shift in ['satA','satB','sunA','sunB']
+      && validSlots();
     allow update, delete: if false; }
   match /plans/{s} {
     allow get: if owns(s) || (member() && revealed(s));
-    allow create, update: if owns(s) && request.resource.data.shift == assign(s).shift
-      && request.time < trip().shifts[assign(s).shift].end;
+    allow create, update: if owns(s) && drawn() && request.resource.data.keys().hasOnly(['stops','updatedAt'])
+      && request.resource.data.stops.size() <= 12
+      && (!exists(/databases/$(db)/documents/trips/$(t)/slot/$(s)) || request.time < trip().shifts[slot(s).shift].end);
     allow list, delete: if false; }
-  // Il passaggio di consegne del giorno lo legge solo chi ha il turno B di quel giorno, lo scrive solo chi ha il turno A.
+  // Il passaggio di consegne lo legge solo chi ha il turno B del giorno. Lo crea il batch di pianificazione, poi lo aggiorna chi ha il turno A.
   match /handoffs/{day} {
-    allow read: if member() && assign(me()).shift == day + 'B';
-    allow create, update: if member() && assign(me()).shift == day + 'A' && validHandoff(request.resource.data); }
+    allow read: if member() && slot(me()).shift == day + 'B';
+    allow create: if day in ['sat','sun'] && memberLite() && existsAfter(/databases/$(db)/documents/trips/$(t)/schedule/result)
+      && !scheduled() && validHandoff(request.resource.data);
+    allow update: if member() && slot(me()).shift == day + 'A' && validHandoff(request.resource.data); }
   match /usage/{s} {
     allow read: if owns(s);
     allow create: if owns(s) && request.resource.data.n == 1;
