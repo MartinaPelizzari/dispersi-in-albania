@@ -15,7 +15,19 @@ export function mount(root, ctx) {
     h('h1', null, 'Dispersi in Albania'),
     h('p', null, 'Quattro amici, un\'auto, due giorni a Tirana. Ognuno pesca una fetta e prepara in segreto la sua avventura: il turno lo decide l\'app e gli altri scoprono i piani solo quando tocca a te.'),
     h('div', { class: 'mission-meta' }, h('span', { class: 'meta-pill' }, icon('CalendarDays', { size: 16 }), '5-6 dicembre 2026, Tirana')));
-  const demoNote = DEMO ? h('p', { class: 'alert alert--info', role: 'note' }, 'Modalità demo: i dati restano su questo dispositivo e l\'AI è simulata.') : null;
+  // In demo i posti occupati da prove precedenti si liberano svuotando i dati locali
+  const resetDemo = () => {
+    if (!confirm('Ricominciare la demo da zero? Spariscono persone, PIN, fette e piani salvati su questo dispositivo.')) return;
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (/^(dispersi-demo:|dispersi:)/.test(k) && k !== 'dispersi-demo:version') localStorage.removeItem(k);
+      }
+    } catch { /* niente */ }
+    location.reload();
+  };
+  const demoNote = DEMO ? h('div', { class: 'alert alert--info stack', role: 'note' },
+    h('p', null, 'Modalità demo: i dati restano su questo dispositivo e l\'AI è simulata.'),
+    h('button', { class: 'btn btn--secondary', type: 'button', onclick: resetDemo }, 'Ricomincia la demo da zero')) : null;
   const form = h('div', { class: 'entry-form' });
   view.append(h('div', { class: 'entry' }, h('div', { class: 'entry-side' }, hero, demoNote), form));
 

@@ -6,7 +6,7 @@ import { now } from './clock.js';
 import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, pinHash, fail, SEATS } from './logic.js';
 
 // Versione del formato dei dati demo: se cambia, lo stato vecchio (con tutte le assegnazioni in chiaro) viene svuotato.
-const VERSION = '3';
+const VERSION = '4';
 try {
   if (localStorage.getItem('dispersi-demo:version') !== VERSION) {
     for (const k of Object.keys(localStorage)) {
