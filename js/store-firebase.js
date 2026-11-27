@@ -244,6 +244,34 @@ export default {
     await updateDoc(tripRef(code), { [`votes.${seat}`]: true });
   },
 
+  // Proposte per un pasto (id: 'sat-pranzo' ecc.). cb({ meal } | { secret: true } | { error }); meal = { options, votes, at } | null
+  watchMeal(code, id, cb) {
+    return onSnapshot(sub(code, 'meals', id),
+      (s) => cb({ meal: s.exists() ? { ...s.data(), at: iso(s.data().at) } : null }),
+      (e) => cb(denied(e) ? { secret: true } : { error: e }));
+  },
+
+  // Chi propone riscrive il documento: i voti ripartono da zero
+  async saveMeal(code, id, options) {
+    await uid();
+    try {
+      await setDoc(sub(code, 'meals', id), { options: clean(options), votes: {}, at: serverTimestamp() });
+    } catch (e) {
+      if (denied(e)) throw fail('closed', 'Il turno è finito o non tocca a te: le proposte non si possono salvare.');
+      throw e;
+    }
+  },
+
+  async voteMeal(code, id, seat, idx) {
+    await uid();
+    try {
+      await updateDoc(sub(code, 'meals', id), { [`votes.${seat}`]: idx });
+    } catch (e) {
+      if (denied(e)) throw fail('denied', 'Non puoi votare ora.');
+      throw e;
+    }
+  },
+
   async bumpUsage(code, seat, limit) {
     await uid();
     const ref = sub(code, 'usage', seat);

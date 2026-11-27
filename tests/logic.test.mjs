@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drawAssignments, canReadAssign, canReadPlan, canReadSlot, canReadSummary, canReadHandoff, validAssignments, validSlots, scheduleShifts, scheduleCost, planTimeline, planSummary, durationWarnings, cellOf, cellPoint, roundHandoff, checkConstraints, windowWarnings, pinHash, SEATS, shiftDay } from '../js/logic.js';
+import { drawAssignments, canReadAssign, canReadPlan, canReadSlot, canReadSummary, canReadHandoff, validAssignments, validSlots, scheduleShifts, scheduleCost, planTimeline, planSummary, durationWarnings, cellOf, cellPoint, roundHandoff, checkConstraints, windowWarnings, pinHash, SEATS, shiftDay, LIMIT_A, LIMIT_B, EVENING_FROM, TAGS, MEAL_IDS, mealAuthorShift, mealOpenShift, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, tallyMeal, mealDistanceWarning, estDrive } from '../js/logic.js';
 import { CONFIG } from '../js/config.js';
 
 test('estrazione: solo le fette, una permutazione di 4 fette sui 4 posti', () => {
@@ -19,16 +19,25 @@ test('estrazione: con rng fisso è deterministica, con rng diversi varia', () =>
   assert.ok(set.size > 5);
 });
 
-test('roundHandoff: cella 0,05 come interi, km a 5, minuti a 10, ora a 10 minuti', () => {
-  const h = roundHandoff({ lat: 40.7058, lng: 19.9522, km: 69.2, min: 87, endMin: 14 * 60 + 33 });
-  assert.deepEqual(h, { end: '14:30', cellLat: 814, cellLng: 399, km: 70, min: 90, late: false });
+test('roundHandoff: cella 0,05 come interi, km a 5, minuti a 10, ora a 10 minuti tra 10:00 e 13:50', () => {
+  const h = roundHandoff({ lat: 40.7058, lng: 19.9522, km: 69.2, min: 87, endMin: 12 * 60 + 33 });
+  assert.deepEqual(h, { end: '12:30', cellLat: 814, cellLng: 399, km: 70, min: 90, late: false });
   assert.ok(Number.isInteger(h.cellLat) && Number.isInteger(h.cellLng));
-  assert.match(h.end, /^1[0-5]:[0-5]0$/);
+  assert.match(h.end, /^1[0-3]:[0-5]0$/);
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 0, min: 4, endMin: 8 * 60 }).end, '10:00');
-  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 17 * 60 }).end, '15:50');
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 17 * 60 }).end, '13:50');
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 17 * 60 }).late, true);
-  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 14 * 60 + 56 }).end, '15:00');
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 + 26 }).end, '13:30');
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 + 26 }).late, false);
+  assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2, min: 4, endMin: 13 * 60 + 31 }).late, true);
   assert.equal(roundHandoff({ lat: 41, lng: 20, km: 2.4, min: 4, endMin: 12 * 60 }).km, 0);
+});
+
+test('orari dei turni ricavati da CONFIG', () => {
+  assert.equal(LIMIT_A, 270);
+  assert.equal(LIMIT_B, 240);
+  assert.equal(EVENING_FROM, 16 * 60 + 30);
+  assert.deepEqual(TAGS, ['luce', 'sera']);
 });
 
 const SLOTS = { s1: { shift: 'satA' }, s2: { shift: 'satB' }, s3: { shift: 'sunA' }, s4: { shift: 'sunB' } };
@@ -94,7 +103,7 @@ test('canReadSummary: ogni membro, nessuno senza posto', () => {
 
 // ---------- Piani e pianificazione dei turni ----------
 const cell = (lat, lng) => cellOf({ lat, lng });
-const summ = (o = {}) => ({ startCell: cell(41.33, 19.82), endCell: cell(41.33, 19.82), durMin: 300, lightMin: 0, eveningMin: 0, hasMeal: true, ...o });
+const summ = (o = {}) => ({ startCell: cell(41.33, 19.82), endCell: cell(41.33, 19.82), durMin: 200, lightMin: 0, eveningMin: 0, ...o });
 const neutral = () => ({ s1: summ(), s2: summ(), s3: summ(), s4: summ() });
 
 test('planTimeline: orari di arrivo e partenza da guida e soste', () => {
@@ -104,10 +113,10 @@ test('planTimeline: orari di arrivo e partenza da guida e soste', () => {
   assert.deepEqual(planTimeline([], 540, []), { items: [], end: 540 });
 });
 
-test('planSummary: celle intere, durata a 10, minuti per etichetta, pasto', () => {
+test('planSummary: celle intere, durata a 10, minuti per etichetta, un vecchio tag pasto vale nessun tag', () => {
   const stops = [
     { lat: 41.51, lng: 19.79, dur: 60, tag: 'luce' },
-    { lat: 41.38, lng: 19.75, dur: 45, tag: 'pasto' },
+    { lat: 41.38, lng: 19.75, dur: 45, tag: 'pasto' }, // tag vecchio: non conta
     { lat: 41.3, lng: 19.9, dur: 30, tag: 'sera' },
   ];
   const r = planSummary(stops, [17, 22]);
@@ -116,13 +125,19 @@ test('planSummary: celle intere, durata a 10, minuti per etichetta, pasto', () =
   assert.equal(r.durMin, 170); // 60+45+30 di soste + 17+22 di guida = 174, arrotondato a 10
   assert.equal(r.lightMin, 60);
   assert.equal(r.eveningMin, 30);
-  assert.equal(r.hasMeal, true);
+  assert.equal('hasMeal' in r, false);
+  assert.deepEqual(Object.keys(r).sort(), ['durMin', 'endCell', 'eveningMin', 'lightMin', 'startCell']);
 });
 
-test('durationWarnings: oltre 6 ore solo pomeriggio, oltre 8,5 ore nessun turno', () => {
-  assert.deepEqual(durationWarnings(300), []);
-  assert.match(durationWarnings(400)[0], /pomeridiano/);
-  assert.match(durationWarnings(520)[0], /nessun turno/);
+test('durationWarnings: oltre 4 ore solo mattina, con la guida da Tirana oltre 4 ore e mezza nessun turno', () => {
+  assert.deepEqual(durationWarnings(200), []);
+  assert.deepEqual(durationWarnings(240), []);
+  assert.match(durationWarnings(260)[0], /solo di mattina/);
+  assert.match(durationWarnings(260)[0], /3-3,5/);
+  assert.deepEqual(durationWarnings(260, 10).length, 1);
+  assert.match(durationWarnings(260, 10)[0], /solo di mattina/);
+  assert.match(durationWarnings(260, 30)[0], /nessun turno/); // 30 + 260 > 270
+  assert.match(durationWarnings(300)[0], /nessun turno/);
 });
 
 test('scheduleShifts: risultato valido, deterministico e a parità la prima permutazione', () => {
@@ -134,23 +149,34 @@ test('scheduleShifts: risultato valido, deterministico e a parità la prima perm
 
 test('scheduleShifts: un piano con molte soste "serve luce" va al mattino', () => {
   const sm = neutral();
-  sm.s4 = summ({ durMin: 330, lightMin: 300 });
+  sm.s4 = summ({ durMin: 240, lightMin: 240 });
   const r = scheduleShifts(sm);
   assert.ok(r.slots.s4.shift.endsWith('A'), `s4 è finito in ${r.slots.s4.shift}`);
 });
 
-test('scheduleShifts: un piano di 8 ore va al pomeriggio (non entra in 6 ore)', () => {
+test('scheduleShifts: un piano di 4h20 va al mattino (non entra nelle 4 ore del pomeriggio)', () => {
   const sm = neutral();
-  sm.s1 = summ({ durMin: 480 });
+  sm.s1 = summ({ durMin: 260 });
   const r = scheduleShifts(sm);
-  assert.ok(r.slots.s1.shift.endsWith('B'), `s1 è finito in ${r.slots.s1.shift}`);
+  assert.ok(r.slots.s1.shift.endsWith('A'), `s1 è finito in ${r.slots.s1.shift}`);
 });
 
 test('scheduleShifts: un piano "meglio di sera" va al pomeriggio', () => {
   const sm = neutral();
-  sm.s2 = summ({ durMin: 300, eveningMin: 240 });
+  sm.s2 = summ({ durMin: 200, eveningMin: 200 });
   const r = scheduleShifts(sm);
   assert.ok(r.slots.s2.shift.endsWith('B'));
+});
+
+test('scheduleCost: conta la guida da fine A a inizio B e la partenza da Tirana', () => {
+  const near = summ();
+  const far = summ({ startCell: cell(40.7, 19.95), endCell: cell(40.7, 19.95) });
+  const mk = (a, b) => ({ satA: a, satB: b, sunA: near, sunB: near });
+  const base = scheduleCost(mk(near, near));
+  assert.ok(scheduleCost(mk(near, far)) > base); // B parte lontano dalla fine di A
+  assert.ok(scheduleCost(mk(far, near)) > base); // A parte da Tirana verso un posto lontano
+  const d = estDrive({ lat: 41.35, lng: 19.8 }, { lat: 40.7, lng: 19.95 });
+  assert.ok(d > 60);
 });
 
 test('scheduleShifts: la guida tra fine A e inizio B conta (stesso giorno vicini)', () => {
@@ -165,28 +191,31 @@ test('scheduleShifts: la guida tra fine A e inizio B conta (stesso giorno vicini
   assert.ok(Math.abs(best - r.cost) < 1e-6);
 });
 
-test('checkConstraints turno A: entro le 15:00 e a non più di handoffMaxMin minuti da Tirana', () => {
+test('checkConstraints turno A: entro le 13:30 e a non più di handoffMaxMin minuti da Tirana', () => {
   assert.equal(CONFIG.handoffMaxMin, 60);
-  assert.equal(checkConstraints({ kind: 'A', endMin: 14 * 60 + 30, driveMin: 60 }).ok, true);
-  assert.equal(checkConstraints({ kind: 'A', endMin: 14 * 60 + 30, driveMin: 61 }).ok, false);
-  assert.equal(checkConstraints({ kind: 'A', endMin: 15 * 60 + 10, driveMin: 30 }).ok, false);
-  assert.equal(checkConstraints({ kind: 'A', endMin: 15 * 60 + 10, driveMin: 90 }).warnings.length, 2);
+  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 30, driveMin: 60 }).ok, true);
+  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 30, driveMin: 61 }).ok, false);
+  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 40, driveMin: 30 }).ok, false);
+  assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60 + 40, driveMin: 90 }).warnings.length, 2);
   // il limite è parametrico e il messaggio non cita fette né turno B
-  const r = checkConstraints({ kind: 'A', endMin: 14 * 60, driveMin: 45, cfg: { handoffMaxMin: 30 } });
+  const r = checkConstraints({ kind: 'A', endMin: 13 * 60, driveMin: 45, cfg: { handoffMaxMin: 30 } });
   assert.equal(r.ok, false);
   assert.match(r.warnings[0], /Tirana/);
   assert.doesNotMatch(r.warnings.join(' '), /fetta|turno B|porta/i);
 });
 
-test('checkConstraints turno B: rientro a Tirana entro le 23:30', () => {
-  assert.equal(checkConstraints({ kind: 'B', endMin: 22 * 60, driveMin: 60 }).ok, true);
-  assert.equal(checkConstraints({ kind: 'B', endMin: 22 * 60 + 40, driveMin: 60 }).ok, false);
+test('checkConstraints turno B: fine entro le 19:00, il rientro a Tirana è solo informazione', () => {
+  assert.equal(checkConstraints({ kind: 'B', endMin: 19 * 60, driveMin: 90 }).ok, true);
+  assert.equal(checkConstraints({ kind: 'B', endMin: 19 * 60 + 10, driveMin: 10 }).ok, false);
+  const r = checkConstraints({ kind: 'B', endMin: 19 * 60, driveMin: 90 });
+  assert.equal(r.warnings.length, 0);
+  assert.match(r.info[0], /Rientro a Tirana.*20:30/);
 });
 
 test('windowWarnings usa l\'ora di Tirana', () => {
   const sh = CONFIG.shifts.satA;
   assert.deepEqual(windowWarnings([{ name: 'x', time: '10:00' }], sh), []);
-  assert.equal(windowWarnings([{ name: 'x', time: '16:00' }], sh).length, 1);
+  assert.equal(windowWarnings([{ name: 'x', time: '14:00' }], sh).length, 1);
   assert.equal(windowWarnings([{ name: 'x', time: '08:00' }], sh).length, 1);
 });
 
@@ -201,3 +230,82 @@ test('pinHash è deterministico e dipende da codice, posto e PIN', async () => {
 test('cellPoint è l\'inverso di cellOf', () => { const c = cellOf({ lat: 41.3275, lng: 19.8187 }); assert.deepEqual(c, { lat: 827, lng: 396 }); assert.ok(Math.abs(cellPoint(c).lat - 41.35) < 1e-9); });
 
 test('shiftDay', () => { assert.equal(shiftDay('satA'), 'sat'); assert.equal(shiftDay('sunB'), 'sun'); });
+
+// ---------- Pranzo e cena ----------
+const OPT = (name = 'Taverna', lat = 41.3, lng = 19.8) => ({ name, lat, lng });
+const SH = CONFIG.shifts;
+
+test('pasti: id, autore e turno di apertura', () => {
+  assert.deepEqual(MEAL_IDS, ['sat-pranzo', 'sat-cena', 'sun-pranzo', 'sun-cena']);
+  assert.deepEqual(MEAL_IDS.map(mealAuthorShift), ['satA', 'satB', 'sunA', 'sunB']);
+  assert.deepEqual(MEAL_IDS.map(mealOpenShift), ['satA', 'satA', 'sunA', 'sunA']);
+});
+
+test('canReadMeal: l\'autore sempre, gli altri dalle 09:00 del giorno o con 4 voti, estranei mai', () => {
+  const base = { slots: SLOTS, votes: {}, shifts: SH };
+  const pre = T('2026-12-05T07:59:00Z'); const open = T('2026-12-05T08:00:00Z');
+  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sat-pranzo', now: T('2026-11-01T00:00:00Z') }), true); // autore (satA)
+  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'sat-cena', now: T('2026-11-01T00:00:00Z') }), true); // autore (satB)
+  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'sat-pranzo', now: pre }), false);
+  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'sat-pranzo', now: open }), true);
+  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sat-cena', now: open }), true); // la cena si legge già alle 09:00
+  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sun-cena', now: open }), false); // domenica apre domenica
+  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sun-cena', now: T('2026-12-06T08:00:00Z') }), true);
+  const v4 = { s1: true, s2: true, s3: true, s4: true };
+  assert.equal(canReadMeal({ ...base, votes: v4, viewer: 's1', id: 'sun-cena', now: pre }), true);
+  assert.equal(canReadMeal({ ...base, viewer: null, id: 'sat-pranzo', now: open }), false);
+  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'altro', now: open }), false);
+  assert.equal(canReadMeal({ ...base, slots: null, viewer: 's2', id: 'sat-pranzo', now: open }), false);
+});
+
+test('canWriteMeal: solo l\'autore e prima della fine del suo turno', () => {
+  const base = { slots: SLOTS, shifts: SH };
+  assert.equal(canWriteMeal({ ...base, viewer: 's1', id: 'sat-pranzo', now: T('2026-12-05T12:29:00Z') }), true);
+  assert.equal(canWriteMeal({ ...base, viewer: 's1', id: 'sat-pranzo', now: T('2026-12-05T12:30:00Z') }), false); // 13:30 a Tirana
+  assert.equal(canWriteMeal({ ...base, viewer: 's2', id: 'sat-pranzo', now: T('2026-12-01T00:00:00Z') }), false);
+  assert.equal(canWriteMeal({ ...base, viewer: 's2', id: 'sat-cena', now: T('2026-12-05T17:59:00Z') }), true);
+  assert.equal(canWriteMeal({ ...base, viewer: 's2', id: 'sat-cena', now: T('2026-12-05T18:00:00Z') }), false);
+  assert.equal(canWriteMeal({ ...base, viewer: null, id: 'sat-cena', now: T('2026-12-01T00:00:00Z') }), false);
+});
+
+test('canVoteMeal: visibile, solo la propria chiave, indice valido', () => {
+  const base = { slots: SLOTS, votes: {}, shifts: SH, id: 'sat-pranzo', n: 3, now: T('2026-12-05T08:00:00Z') };
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 1 }), true);
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's3', idx: 1 }), false);
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 3 }), false);
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: -1 }), false);
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 0.5 }), false);
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 1, now: T('2026-12-05T07:00:00Z') }), false);
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 1, now: T('2026-12-05T07:00:00Z'), votes: { s1: 0, s2: 0, s3: 0, s4: 0 } }), true);
+});
+
+test('validMealOptions: 2-3 voci, nome 1-60, coordinate in Albania, note fino a 160', () => {
+  assert.equal(validMealOptions([OPT(), OPT('B')]), true);
+  assert.equal(validMealOptions([OPT(), OPT('B'), { ...OPT('C'), note: 'x'.repeat(160) }]), true);
+  assert.equal(validMealOptions([OPT()]), false);
+  assert.equal(validMealOptions([OPT(), OPT(), OPT(), OPT()]), false);
+  assert.equal(validMealOptions([OPT(), OPT('')]), false);
+  assert.equal(validMealOptions([OPT(), OPT('x'.repeat(61))]), false);
+  assert.equal(validMealOptions([OPT(), OPT('B', 45, 19.8)]), false); // fuori dal riquadro
+  assert.equal(validMealOptions([OPT(), OPT('B', '41.3', 19.8)]), false);
+  assert.equal(validMealOptions([OPT(), { ...OPT('B'), note: 'x'.repeat(161) }]), false);
+  assert.equal(validMealOptions([OPT(), { ...OPT('B'), extra: 1 }]), false);
+  assert.equal(validMealOptions(null), false);
+});
+
+test('tallyMeal: conteggio, parità alla proposta elencata per prima, nessun voto = nessun vincitore', () => {
+  assert.deepEqual(tallyMeal({ s1: 2, s2: 2, s3: 0 }, 3), { counts: [1, 0, 2], total: 3, winner: 2 });
+  assert.equal(tallyMeal({ s1: 1, s2: 0 }, 2).winner, 0); // parità: vince la prima
+  assert.equal(tallyMeal({ s1: 2, s2: 1, s3: 2, s4: 1 }, 3).winner, 1);
+  assert.deepEqual(tallyMeal({}, 3), { counts: [0, 0, 0], total: 0, winner: null });
+  assert.equal(tallyMeal({ s1: 7, s2: -1 }, 2).total, 0); // indici non validi ignorati
+});
+
+test('mealDistanceWarning: avviso oltre mealMaxMin di guida stimata dall\'ultima tappa', () => {
+  assert.equal(CONFIG.mealMaxMin, 30);
+  const last = { lat: 41.3, lng: 19.8 };
+  assert.equal(mealDistanceWarning(last, OPT('Vicino', 41.32, 19.8)), null);
+  const w = mealDistanceWarning(last, OPT('Lontano', 40.7, 19.95));
+  assert.match(w, /Lontano.*minuti di guida/);
+  assert.equal(mealDistanceWarning(null, OPT()), null);
+});

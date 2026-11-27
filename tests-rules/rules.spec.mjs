@@ -9,7 +9,7 @@ import {
   collection, getDocs, setLogLevel,
 } from 'firebase/firestore';
 import { CONFIG } from '../js/config.js';
-import { SEATS, pinHash, drawAssignments, roundHandoff } from '../js/logic.js';
+import { SEATS, pinHash, drawAssignments, roundHandoff, MEAL_IDS } from '../js/logic.js';
 
 const code = CONFIG.tripId;
 const PROJECT = 'demo-dispersi';
@@ -71,12 +71,12 @@ function runDraw(db, a = Object.fromEntries(SEATS.map((s) => [s, { zone: ZONE[s]
 }
 const summaryOf = (s) => ({
   startCell: { lat: 820 + seatNum(s), lng: 396 }, endCell: { lat: 826, lng: 396 + seatNum(s) },
-  durMin: 240, lightMin: 120, eveningMin: 0, hasMeal: true,
+  durMin: 240, lightMin: 120, eveningMin: 0,
 });
 const saveSummary = (db, seat, summary = summaryOf(seat)) => setDoc(T(db, 'summary', seat), { ...summary, at: serverTimestamp() });
 const handoffsData = () => ({
-  sat: roundHandoff({ lat: 41.4, lng: 19.9, km: 22, min: 30, endMin: 15 * 60 }),
-  sun: roundHandoff({ lat: 41.2, lng: 19.7, km: 18, min: 25, endMin: 14 * 60 + 30 }),
+  sat: roundHandoff({ lat: 41.4, lng: 19.9, km: 22, min: 30, endMin: 13 * 60 }),
+  sun: roundHandoff({ lat: 41.2, lng: 19.7, km: 18, min: 25, endMin: 12 * 60 + 30 }),
 });
 function writeSchedule(db, slots = Object.fromEntries(SEATS.map((s) => [s, { shift: SLOT[s] }])), handoffs = handoffsData()) {
   return runTransaction(db, async (tx) => {
@@ -89,6 +89,10 @@ function writeSchedule(db, slots = Object.fromEntries(SEATS.map((s) => [s, { shi
 }
 const savePlan = (db, seat, stops = [{ name: 'Kruja', time: '10:00' }]) => setDoc(T(db, 'plans', seat), { stops, updatedAt: serverTimestamp() });
 const vote = (db, seat) => updateDoc(T(db), { [`votes.${seat}`]: true });
+const OPT = (name, lat = 41.3, lng = 19.8) => ({ name, lat, lng });
+const OPTS = () => [OPT('Taverna'), OPT('Bar')];
+const saveMeal = (db, id, options = OPTS()) => setDoc(T(db, 'meals', id), { options, votes: {}, at: serverTimestamp() });
+const voteMeal = (db, id, seat, idx) => updateDoc(T(db, 'meals', id), { [`votes.${seat}`]: idx });
 const bump = (db, seat, limit = 80) => runTransaction(db, async (tx) => {
   const ref = T(db, 'usage', seat);
   const s = await tx.get(ref);
@@ -324,7 +328,7 @@ describe('summary', () => {
     for (const bad of [
       { ...base, durMin: 245 }, { ...base, durMin: 0 }, { ...base, durMin: 1000 }, { ...base, durMin: 240.5 },
       { ...base, startCell: { lat: 826.5, lng: 396 } }, { ...base, startCell: { lat: 100, lng: 396 } },
-      { ...base, startCell: { lat: 826, lng: 396, x: 1 } }, { ...base, hasMeal: 'si' }, { ...base, lightMin: -1 },
+      { ...base, startCell: { lat: 826, lng: 396, x: 1 } }, { ...base, hasMeal: true }, { ...base, lightMin: -1 },
       { ...base, tappe: ['Kruja'] }, { ...base, eveningMin: 901 },
     ]) await ko(saveSummary(db, 's1', bad));
     await ko(setDoc(T(db, 'summary', 's1'), { ...base, at: Timestamp.fromMillis(1) })); // at diverso da request.time
@@ -549,5 +553,113 @@ describe('usage', () => {
     await ko(setDoc(T(dbOf(U.s2), 'usage', 's1'), { n: 1 }));
     await ko(getDoc(T(dbOf(U.s2), 'usage', 's1')));
     await ok(getDoc(T(dbOf(U.s1), 'usage', 's1')));
+  });
+});
+
+describe('pasti', () => {
+  // seedFull: satA in corso (aperto), satB 1-5 ore nel futuro, sunA e sunB più avanti
+  const AUTH = { 'sat-pranzo': 's1', 'sat-cena': 's2', 'sun-pranzo': 's3', 'sun-cena': 's4' };
+  const seedMeal = (id, votes = {}) => env.withSecurityRulesDisabled((ctx) =>
+    setDoc(T(ctx.firestore(), 'meals', id), { options: OPTS(), votes, at: Timestamp.now() }));
+  test('l\'autore crea e riscrive prima della fine del suo turno', async () => {
+    await seedFull();
+    for (const id of MEAL_IDS) await ok(saveMeal(dbOf(U[AUTH[id]]), id));
+    await ok(saveMeal(dbOf(U.s1), 'sat-pranzo', [OPT('A'), OPT('B'), { ...OPT('C'), note: 'buono' }]));
+  });
+  test('prima dell\'apertura (stadio con orari reali futuri): autore ok, non autore no', async () => {
+    await stSchedule();
+    await ok(saveMeal(dbOf(U.s1), 'sat-pranzo'));
+    await ko(saveMeal(dbOf(U.s2), 'sat-pranzo'));
+  });
+  test('non autore non crea; estraneo non crea', async () => {
+    await seedFull();
+    await ko(saveMeal(dbOf(U.s2), 'sat-pranzo'));
+    await ko(saveMeal(dbOf(U.s1), 'sat-cena'));
+    await ko(saveMeal(dbOf('uid-estraneo'), 'sat-pranzo'));
+  });
+  test('gli altri non leggono prima delle 09:00 del giorno, l\'autore sì', async () => {
+    const now = Date.now();
+    const mk = (a, b) => ({ start: Timestamp.fromMillis(now + a * 3600e3), end: Timestamp.fromMillis(now + b * 3600e3) });
+    await seedFull({ shifts: { satA: mk(1, 5), satB: mk(6, 10), sunA: mk(24, 30), sunB: mk(30, 36) } });
+    await seedMeal('sat-pranzo'); await seedMeal('sat-cena');
+    await ok(getDoc(T(dbOf(U.s1), 'meals', 'sat-pranzo')));
+    await ko(getDoc(T(dbOf(U.s2), 'meals', 'sat-pranzo')));
+    await ko(getDoc(T(dbOf(U.s1), 'meals', 'sat-cena')));
+    await ok(getDoc(T(dbOf(U.s2), 'meals', 'sat-cena')));
+  });
+  test('gli altri leggono dopo l\'inizio del turno A del giorno (sabato: anche la cena); domenica ancora no', async () => {
+    await seedFull();
+    await seedMeal('sat-pranzo'); await seedMeal('sat-cena'); await seedMeal('sun-pranzo');
+    for (const s of ['s2', 's3', 's4']) await ok(getDoc(T(dbOf(U[s]), 'meals', 'sat-pranzo')));
+    await ok(getDoc(T(dbOf(U.s1), 'meals', 'sat-cena')));
+    await ko(getDoc(T(dbOf(U.s1), 'meals', 'sun-pranzo')));
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'meals', 'sat-pranzo')));
+  });
+  test('con i 4 voti "rivela tutto" si leggono anche prima', async () => {
+    await seedFull({ votes: { s1: true, s2: true, s3: true, s4: true } });
+    await seedMeal('sun-pranzo');
+    await ok(getDoc(T(dbOf(U.s1), 'meals', 'sun-pranzo')));
+  });
+  test('voto: solo sulla propria chiave, con indice valido, a pasto visibile', async () => {
+    await seedFull();
+    await seedMeal('sat-pranzo');
+    await ok(voteMeal(dbOf(U.s2), 'sat-pranzo', 's2', 1));
+    await ok(voteMeal(dbOf(U.s2), 'sat-pranzo', 's2', 0)); // si può cambiare
+    await ok(voteMeal(dbOf(U.s1), 'sat-pranzo', 's1', 0));
+    await ko(voteMeal(dbOf(U.s2), 'sat-pranzo', 's3', 0)); // chiave altrui
+    await ko(voteMeal(dbOf(U.s2), 'sat-pranzo', 's2', 2)); // oltre le opzioni (sono 2)
+    await ko(voteMeal(dbOf(U.s2), 'sat-pranzo', 's2', -1));
+    await ko(voteMeal(dbOf(U.s2), 'sat-pranzo', 's2', true));
+    await ko(voteMeal(dbOf(U.s2), 'sat-pranzo', 's2', 0.5));
+    await ko(voteMeal(dbOf('uid-estraneo'), 'sat-pranzo', 's2', 0));
+    await ko(updateDoc(T(dbOf(U.s2), 'meals', 'sat-pranzo'), { options: [OPT('x'), OPT('y')] }));
+  });
+  test('niente voto prima dell\'apertura', async () => {
+    await seedFull();
+    await seedMeal('sun-pranzo');
+    await ko(voteMeal(dbOf(U.s2), 'sun-pranzo', 's2', 0));
+    await seedFull({ votes: { s1: true, s2: true, s3: true, s4: true } });
+    await seedMeal('sun-pranzo');
+    await ok(voteMeal(dbOf(U.s2), 'sun-pranzo', 's2', 0));
+  });
+  test('modifica dell\'autore senza azzerare i voti: negata; azzerandoli: ok', async () => {
+    await seedFull();
+    await seedMeal('sat-pranzo', { s2: 0 });
+    await ko(setDoc(T(dbOf(U.s1), 'meals', 'sat-pranzo'), { options: [OPT('Nuova'), OPT('Bar')], votes: { s2: 0 }, at: serverTimestamp() }));
+    await ko(updateDoc(T(dbOf(U.s1), 'meals', 'sat-pranzo'), { options: [OPT('Nuova'), OPT('Bar')] }));
+    await ok(saveMeal(dbOf(U.s1), 'sat-pranzo', [OPT('Nuova'), OPT('Bar')]));
+    assert.deepEqual((await getDoc(T(dbOf(U.s1), 'meals', 'sat-pranzo'))).data().votes, {});
+  });
+  test('l\'autore non scrive dopo la fine del suo turno', async () => {
+    const now = Date.now();
+    const mk = (a, b) => ({ start: Timestamp.fromMillis(now + a * 3600e3), end: Timestamp.fromMillis(now + b * 3600e3) });
+    await seedFull({ shifts: { satA: mk(-6, -1), satB: mk(-1, 5), sunA: mk(24, 30), sunB: mk(30, 36) } });
+    await ko(saveMeal(dbOf(U.s1), 'sat-pranzo'));
+    await ok(saveMeal(dbOf(U.s2), 'sat-cena')); // satB è in corso
+  });
+  test('list e delete negati', async () => {
+    await seedFull();
+    await seedMeal('sat-pranzo');
+    await ko(getDocs(collection(dbOf(U.s1), 'trips', code, 'meals')));
+    await ko(deleteDoc(T(dbOf(U.s1), 'meals', 'sat-pranzo')));
+  });
+  test('opzioni non valide rifiutate', async () => {
+    await seedFull();
+    const db = dbOf(U.s1);
+    await ko(saveMeal(db, 'sat-pranzo', [OPT('Solo uno')]));
+    await ko(saveMeal(db, 'sat-pranzo', [OPT('1'), OPT('2'), OPT('3'), OPT('4')]));
+    await ko(saveMeal(db, 'sat-pranzo', [OPT('1'), OPT('')]));
+    await ko(saveMeal(db, 'sat-pranzo', [OPT('1'), OPT('x'.repeat(61))]));
+    await ko(saveMeal(db, 'sat-pranzo', [OPT('1'), OPT('2', 45, 19.8)]));
+    await ko(saveMeal(db, 'sat-pranzo', [OPT('1'), { ...OPT('2'), extra: 1 }]));
+    await ko(saveMeal(db, 'sat-pranzo', [OPT('1'), { ...OPT('2'), note: 'x'.repeat(161) }]));
+    await ko(saveMeal(db, 'sat-pranzo', [OPT('1'), { name: '2', lat: 41.3 }]));
+    await ko(setDoc(T(db, 'meals', 'sat-pranzo'), { options: OPTS(), votes: {}, at: serverTimestamp(), extra: 1 }));
+    await ko(setDoc(T(db, 'meals', 'sat-pranzo'), { options: OPTS(), votes: {} }));
+  });
+  test('id sconosciuto negato', async () => {
+    await seedFull();
+    await ko(saveMeal(dbOf(U.s1), 'sat-colazione'));
+    await ko(getDoc(T(dbOf(U.s1), 'meals', 'sat-colazione')));
   });
 });

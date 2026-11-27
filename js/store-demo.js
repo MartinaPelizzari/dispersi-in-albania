@@ -3,10 +3,10 @@
 // Come il backend vero, al client arriva solo la propria assegnazione; le altre si leggono con getAssign quando sono rivelate.
 import { CONFIG } from './config.js';
 import { now } from './clock.js';
-import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, pinHash, fail, SEATS } from './logic.js';
+import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, pinHash, fail, SEATS } from './logic.js';
 
 // Versione del formato dei dati demo: se cambia, lo stato vecchio (con tutte le assegnazioni in chiaro) viene svuotato.
-const VERSION = '4';
+const VERSION = '5';
 try {
   if (localStorage.getItem('dispersi-demo:version') !== VERSION) {
     for (const k of Object.keys(localStorage)) {
@@ -28,12 +28,13 @@ const need = (code) => {
   if (!t) {
     t = {
       trip: { names: CONFIG.people, shifts: CONFIG.shifts, votes: {}, createdAt: now().toISOString() },
-      seats: {}, pins: {}, draw: null, assign: null, summary: {}, sched: null, slots: null, plans: {}, handoffs: {}, usage: {},
+      seats: {}, pins: {}, draw: null, assign: null, summary: {}, sched: null, slots: null, plans: {}, handoffs: {}, meals: {}, usage: {},
     };
     write(code, t);
   }
   return t;
 };
+const currentSeat = () => { try { return JSON.parse(localStorage.getItem('dispersi:session'))?.seat || null; } catch { return null; } };
 const seatNum = (s) => Number(s.slice(1));
 
 export default {
@@ -157,6 +158,40 @@ export default {
   async vote(code, seat) {
     const t = need(code);
     t.trip.votes[seat] = true;
+    write(code, t);
+  },
+
+  // `seat` (4° argomento) serve solo alla demo: nel backend vero chi guarda è l'utente autenticato
+  watchMeal(code, id, cb, seat) {
+    const emit = () => {
+      const t = need(code);
+      const ok = canReadMeal({ viewer: seat, id, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
+      cb(ok ? { meal: t.meals?.[id] || null } : { secret: true });
+    };
+    window.addEventListener('dispersi-demo', emit);
+    window.addEventListener('storage', emit);
+    emit();
+    return () => { window.removeEventListener('dispersi-demo', emit); window.removeEventListener('storage', emit); };
+  },
+
+  // Come nel backend vero: ogni scrittura dell'autore azzera i voti
+  async saveMeal(code, id, options, seat) {
+    const t = need(code);
+    const viewer = seat ?? currentSeat();
+    if (!canWriteMeal({ viewer, id, slots: t.slots, now: now(), shifts: t.trip.shifts }) || !validMealOptions(options)) {
+      throw fail('closed', 'Il turno è finito o non tocca a te: le proposte non si possono salvare.');
+    }
+    t.meals = { ...t.meals, [id]: { options, votes: {}, at: now().toISOString() } };
+    write(code, t);
+  },
+
+  async voteMeal(code, id, seat, idx) {
+    const t = need(code);
+    const m = t.meals?.[id];
+    if (!m || !canVoteMeal({ viewer: seat, seat, id, idx, n: m.options.length, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts })) {
+      throw fail('denied', 'Non puoi votare ora.');
+    }
+    m.votes[seat] = idx;
     write(code, t);
   },
 

@@ -6,6 +6,9 @@
 //   runDraw(code) (estrae le sole fette)   writeSchedule(code, { slots, handoffs })   saveSummary / deleteSummary(code, seat)
 //   getAssign / getSlot / getPlan(code, owner, viewer) -> { assign | slot | plan } | { secret: true }
 //   savePlan(code, seat, stops)  saveHandoff(code, day, handoff)  vote(code, seat)
+//   watchMeal(code, id, cb, seat?) -> unsub   cb({ meal: {options, votes, at} | null } | { secret: true } | { error })
+//     (id in MEAL_IDS; `seat` serve solo alla demo per sapere chi guarda)
+//   saveMeal(code, id, options)  (azzera i voti)   voteMeal(code, id, seat, idx)
 //   bumpUsage(code, seat, limit) -> n    getUsage(code, seat) -> n
 import { DEMO } from './config.js';
 

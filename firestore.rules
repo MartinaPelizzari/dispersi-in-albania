@@ -36,25 +36,41 @@ service cloud.firestore {
   function validCell(c) { return c.keys().hasOnly(['lat','lng']) && c.lat is int && c.lng is int
     && c.lat >= 780 && c.lat <= 870 && c.lng >= 370 && c.lng <= 430; }
   // Riassunto del piano: SOLO aree approssimate (celle da 0,05 gradi) e durate. Limite noto: lo legge ogni membro.
-  function validSummary(x) { return x.keys().hasOnly(['startCell','endCell','durMin','lightMin','eveningMin','hasMeal','at'])
+  function validSummary(x) { return x.keys().hasOnly(['startCell','endCell','durMin','lightMin','eveningMin','at'])
     && validCell(x.startCell) && validCell(x.endCell)
     && x.durMin is int && x.durMin % 10 == 0 && x.durMin > 0 && x.durMin <= 900
     && x.lightMin is int && x.lightMin >= 0 && x.lightMin <= 900
     && x.eveningMin is int && x.eveningMin >= 0 && x.eveningMin <= 900
-    && x.hasMeal is bool && x.at == request.time; }
+    && x.at == request.time; }
   function validShifts(s) { return s.keys().hasOnly(['satA','satB','sunA','sunB'])
     && s.satA.start == timestamp.value(1796457600000)
-    && s.satA.end == timestamp.value(1796479200000)
+    && s.satA.end == timestamp.value(1796473800000)
     && s.satB.start == timestamp.value(1796479200000)
-    && s.satB.end == timestamp.value(1796509800000)
+    && s.satB.end == timestamp.value(1796493600000)
     && s.sunA.start == timestamp.value(1796544000000)
-    && s.sunA.end == timestamp.value(1796565600000)
+    && s.sunA.end == timestamp.value(1796560200000)
     && s.sunB.start == timestamp.value(1796565600000)
-    && s.sunB.end == timestamp.value(1796596200000); }
+    && s.sunB.end == timestamp.value(1796580000000); }
   function drawn() { return exists(/databases/$(db)/documents/trips/$(t)/draw/result); }
   function validHandoff(h) { return h.keys().hasOnly(['end','cellLat','cellLng','label','km','min','late','at'])
     && h.cellLat is int && h.cellLng is int && h.km is int && h.km % 5 == 0 && h.min is int && h.min % 10 == 0
-    && h.late is bool && h.label is string && h.label.size() <= 40 && h.end.matches('^1[0-5]:[0-5]0$') && h.at == request.time; }
+    && h.late is bool && h.label is string && h.label.size() <= 40 && h.end.matches('^1[0-3]:[0-5]0$') && h.at == request.time; }
+
+  // Pasti: id noto -> turno dell'autore (propone) e turno che ne apre la lettura (inizio del turno A di quel giorno).
+  function MEALS() { return {
+    'sat-pranzo': {'author': 'satA', 'open': 'satA'}, 'sat-cena': {'author': 'satB', 'open': 'satA'},
+    'sun-pranzo': {'author': 'sunA', 'open': 'sunA'}, 'sun-cena': {'author': 'sunB', 'open': 'sunA'} }; }
+  function mealVisible(id) { return request.time >= trip().shifts[MEALS()[id].open].start || trip().votes.size() == 4; }
+  function mealAuthor(id) { return slot(me()).shift == MEALS()[id].author; }
+  function validOpt(o) { return o.keys().hasOnly(['name','lat','lng','note']) && o.keys().hasAll(['name','lat','lng'])
+    && o.name is string && o.name.size() >= 1 && o.name.size() <= 60
+    && o.lat is number && o.lat >= 39 && o.lat <= 43.5 && o.lng is number && o.lng >= 18.5 && o.lng <= 21.5
+    && (!('note' in o) || (o.note is string && o.note.size() <= 160)); }
+  // Proposte per un pasto: 2 o 3 voci, nessun voto (ogni modifica dell'autore li azzera).
+  function validMeal(x) { return x.keys().hasOnly(['options','votes','at']) && x.keys().hasAll(['options','votes','at'])
+    && x.options is list && x.options.size() >= 2 && x.options.size() <= 3
+    && validOpt(x.options[0]) && validOpt(x.options[1]) && (x.options.size() < 3 || validOpt(x.options[2]))
+    && x.votes == {} && x.at == request.time; }
 
   allow get: if signed();
   allow create: if signed() && t == 'dispersi-2026' && request.resource.data.keys().hasOnly(['names','shifts','votes','createdAt'])
@@ -134,6 +150,17 @@ service cloud.firestore {
     allow create: if day in ['sat','sun'] && memberLite() && existsAfter(/databases/$(db)/documents/trips/$(t)/schedule/result)
       && !scheduled() && validHandoff(request.resource.data);
     allow update: if member() && slot(me()).shift == day + 'A' && validHandoff(request.resource.data); }
+  // meals/{id}: 2-3 proposte per pranzo o cena e i voti (indice della proposta, un voto per posto). Le propone chi ha il turno
+  // dell'autore, prima della fine di quel turno; le leggono gli altri dalle 09:00 del giorno o con i 4 voti. Id sconosciuto: negato.
+  match /meals/{id} {
+    allow get: if member() && id in MEALS() && (mealAuthor(id) || mealVisible(id));
+    allow list, delete: if false;
+    allow create, update: if member() && id in MEALS() && mealAuthor(id)
+      && request.time < trip().shifts[MEALS()[id].author].end && validMeal(request.resource.data);
+    allow update: if member() && id in MEALS() && mealVisible(id) && changedOnly(['votes'])
+      && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
+      && request.resource.data.votes[me()] is int && request.resource.data.votes[me()] >= 0
+      && request.resource.data.votes[me()] < request.resource.data.options.size(); }
   match /usage/{s} {
     allow read: if owns(s);
     allow create: if owns(s) && request.resource.data.n == 1;

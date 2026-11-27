@@ -59,6 +59,13 @@ export function validSlots(a) {
   return SEATS.map((s) => a[s]?.shift).sort().join() === [...SHIFT_KEYS].sort().join();
 }
 
+// Orari dei turni ricavati da CONFIG.shifts (minuti dall'inizio della giornata, ora di Tirana)
+export const A_START = tiranaMinutes(CONFIG.shifts.satA.start);
+export const A_END = tiranaMinutes(CONFIG.shifts.satA.end);
+export const B_START = tiranaMinutes(CONFIG.shifts.satB.start);
+export const B_END = tiranaMinutes(CONFIG.shifts.satB.end);
+const HANDOFF_END_MAX = A_END + 20; // la regola Firestore accetta fino alle 13:50
+
 export const parseHM = (s) => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
 export const fmtHM = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
@@ -71,16 +78,16 @@ export function tiranaMinutes(d) {
 }
 
 // Arrotondamento del passaggio di consegne (compatibile con validHandoff delle regole)
-// input: { lat, lng, km, min, endMin }. Cella 0,05 gradi come interi, km a 5, minuti a 10, fine a 10 minuti tra 10:00 e 15:50.
+// input: { lat, lng, km, min, endMin }. Cella 0,05 gradi come interi, km a 5, minuti a 10, fine a 10 minuti tra 10:00 e 13:50.
 export function roundHandoff({ lat, lng, km, min, endMin }) {
-  const end = Math.min(15 * 60 + 50, Math.max(10 * 60, Math.round(endMin / 10) * 10));
+  const end = Math.min(HANDOFF_END_MAX, Math.max(10 * 60, Math.round(endMin / 10) * 10));
   return {
     end: fmtHM(end),
     cellLat: Math.round(lat * 20),
     cellLng: Math.round(lng * 20),
     km: Math.round(km / 5) * 5,
     min: Math.round(min / 10) * 10,
-    late: endMin > 15 * 60, // la fine reale sfora le 15:00 (il valore "end" resta limitato per le regole)
+    late: endMin > A_END, // la fine reale sfora le 13:30 (il valore "end" resta limitato per le regole)
   };
 }
 
@@ -88,17 +95,18 @@ export const cellCenter = (h) => ({ lat: h.cellLat / 20, lng: h.cellLng / 20 });
 
 // Vincoli di consegna. kind 'A': endMin = fine del turno, driveMin = guida dall'ultima tappa a Tirana
 // (entro handoffMaxMin minuti da Tirana il turno B può partire in qualunque direzione, senza sapere la sua fetta).
-// kind 'B': endMin = fine ultima tappa, driveMin = rientro a Tirana.
+// kind 'B': endMin = fine ultima tappa, driveMin = rientro a Tirana; oltre le 19:00 è un avviso, il rientro solo un'informazione.
 export function checkConstraints({ kind, endMin, driveMin, cfg = CONFIG }) {
   const warnings = [];
+  const info = [];
   if (kind === 'A') {
-    if (endMin > 15 * 60) warnings.push(`Il turno finisce alle ${fmtHM(endMin)}: l'auto deve essere consegnata entro le 15:00.`);
-    if (driveMin > cfg.handoffMaxMin) warnings.push(`Da lì a Tirana servono ${Math.round(driveMin)} minuti di guida: alle 15:00 l'auto deve essere entro ${cfg.handoffMaxMin} minuti da Tirana.`);
+    if (endMin > A_END) warnings.push(`Il turno finisce alle ${fmtHM(endMin)}: deve finire entro le ${fmtHM(A_END)}.`);
+    if (driveMin > cfg.handoffMaxMin) warnings.push(`Da lì a Tirana servono ${Math.round(driveMin)} minuti di guida: alle ${fmtHM(A_END)} l'auto deve essere entro ${cfg.handoffMaxMin} minuti da Tirana.`);
   } else {
-    const back = endMin + driveMin;
-    if (back > 23 * 60 + 30) warnings.push(`Con il rientro a Tirana (${Math.round(driveMin)} min) arrivate alle ${fmtHM(Math.round(back))}: oltre le 23:30.`);
+    if (endMin > B_END) warnings.push(`Il turno finisce alle ${fmtHM(endMin)}: deve finire entro le ${fmtHM(B_END)}.`);
+    info.push(`Rientro a Tirana: circa ${Math.round(driveMin)} minuti di guida, arrivo verso le ${fmtHM(Math.round(endMin + driveMin))}.`);
   }
-  return { ok: warnings.length === 0, warnings };
+  return { ok: warnings.length === 0, warnings, info };
 }
 
 // Avvisi sugli orari delle tappe rispetto alla finestra del turno (shift: {start,end})
@@ -130,11 +138,11 @@ export async function pinHash(code, seat, pin) {
 // ---------- Piani senza orari fissi ----------
 export const SUNRISE = 7 * 60;
 export const SUNSET = 16 * 60;            // Tirana, inizio dicembre
-export const EVENING_FROM = 17 * 60;      // "meglio di sera"
-export const LIMIT_A = 6 * 60;            // turno A: 09:00-15:00
-export const LIMIT_B = 8 * 60 + 30;       // turno B: 15:00-23:30
-export const TAGS = ['luce', 'sera', 'pasto'];
-export const TAG_LABELS = { luce: 'Serve luce', sera: 'Meglio di sera', pasto: 'Pasto' };
+export const EVENING_FROM = 16 * 60 + 30; // "meglio di sera" (a dicembre è già buio)
+export const LIMIT_A = A_END - A_START;   // turno A: 09:00-13:30, guida da Tirana compresa
+export const LIMIT_B = B_END - B_START;   // turno B: 15:00-19:00
+export const TAGS = ['luce', 'sera'];     // un vecchio tag 'pasto' si legge come nessun tag
+export const TAG_LABELS = { luce: 'Serve luce', sera: 'Meglio di sera' };
 export const DURATIONS = [15, 30, 45, 60, 90, 120, 150, 180];
 
 export const cellOf = (p) => ({ lat: Math.round(p.lat * 20), lng: Math.round(p.lng * 20) });
@@ -163,14 +171,15 @@ export function planSummary(stops, legs) {
     durMin: Math.round(dur / 10) * 10,
     lightMin: sum((s) => s.tag === 'luce'),
     eveningMin: sum((s) => s.tag === 'sera'),
-    hasMeal: stops.some((s) => s.tag === 'pasto'),
   };
 }
 
-// Avvisi sulla durata (prima di sapere il turno)
-export function durationWarnings(durMin) {
-  if (durMin > LIMIT_B) return [`Durata stimata ${fmtDur(durMin)}: oltre 8 ore e mezza non entra in nessun turno.`];
-  if (durMin > LIMIT_A) return [`Durata stimata ${fmtDur(durMin)}: oltre 6 ore entra solo in un turno pomeridiano.`];
+// Avvisi sulla durata (prima di sapere il turno). driveMin = guida da Tirana alla prima tappa, se nota.
+export function durationWarnings(durMin, driveMin = 0) {
+  if (durMin > LIMIT_B && driveMin + durMin > LIMIT_A) {
+    return [`Durata stimata ${fmtDur(durMin)}${driveMin ? `, più ${Math.round(driveMin)} minuti di guida da Tirana` : ''}: non entra in nessun turno (mattina e pomeriggio durano 4 ore e mezza e 4 ore). Ideale: 3-3,5 ore.`];
+  }
+  if (durMin > LIMIT_B) return [`Durata stimata ${fmtDur(durMin)}: oltre 4 ore entra solo di mattina. Ideale: 3-3,5 ore.`];
   return [];
 }
 export const fmtDur = (min) => `${Math.floor(min / 60)} h ${String(Math.round(min % 60)).padStart(2, '0')}`;
@@ -192,19 +201,21 @@ function planPenalty(sm, start) {
 }
 
 // Costo di un'assegnazione: map = { satA: riassunto, satB, sunA, sunB }
+// A parte alle 09:00 più la guida da Tirana; B alle 15:00 più la guida da fine A (il posto del pranzo) a inizio B.
 export function scheduleCost(map, center = CONFIG.center, est = estDrive) {
   let total = 0;
   for (const day of ['sat', 'sun']) {
     const A = map[day + 'A'];
     const B = map[day + 'B'];
     const appA = est(center, cellPoint(A.startCell));
-    const startA = 9 * 60 + appA;
+    const startA = A_START + appA;
     const endA = startA + A.durMin;
     const ab = est(cellPoint(A.endCell), cellPoint(B.startCell));
-    const startB = Math.max(15 * 60, endA + ab);
-    const back = est(cellPoint(B.endCell), center);
+    const startB = Math.max(B_START, endA + ab);
+    const endB = startB + B.durMin;
+    const back = est(cellPoint(B.endCell), center); // rientro: conta nel costo, senza limite
     total += appA + ab + back;
-    total += OVER * (Math.max(0, A.durMin - LIMIT_A) + Math.max(0, B.durMin - LIMIT_B) + Math.max(0, startB + B.durMin + back - (23 * 60 + 30)));
+    total += OVER * (Math.max(0, endA - A_END) + Math.max(0, endB - B_END));
     total += planPenalty(A, startA) + planPenalty(B, startB);
   }
   return total;
@@ -236,4 +247,57 @@ export function fail(code, message) {
   const e = new Error(message || code);
   e.code = code;
   return e;
+}
+
+// ---------- Pranzo e cena ----------
+// Specchio delle regole su meals/{id}. Pranzo: lo propone chi ha la mattina del giorno; cena e serata: chi ha il pomeriggio.
+// Le proposte si leggono dall'inizio del turno A del giorno (o con i 4 voti "rivela tutto").
+export const MEAL_IDS = ['sat-pranzo', 'sat-cena', 'sun-pranzo', 'sun-cena'];
+const MEAL_AUTHOR = { 'sat-pranzo': 'satA', 'sat-cena': 'satB', 'sun-pranzo': 'sunA', 'sun-cena': 'sunB' };
+export const mealAuthorShift = (id) => MEAL_AUTHOR[id];
+export const mealOpenShift = (id) => (id.startsWith('sat') ? 'satA' : 'sunA');
+
+const mealVisible = ({ id, votes, now, shifts }) =>
+  Object.keys(votes || {}).length === 4 || now >= new Date(shifts[mealOpenShift(id)].start);
+
+// slots = { s1: {shift}, ... } come per canReadSlot
+export function canReadMeal({ viewer, id, slots, votes, now, shifts }) {
+  if (!viewer || !MEAL_AUTHOR[id] || !slots?.[viewer]) return false;
+  return slots[viewer].shift === MEAL_AUTHOR[id] || mealVisible({ id, votes, now, shifts });
+}
+export function canWriteMeal({ viewer, id, slots, now, shifts }) {
+  if (!viewer || !MEAL_AUTHOR[id] || !slots?.[viewer]) return false;
+  return slots[viewer].shift === MEAL_AUTHOR[id] && now < new Date(shifts[MEAL_AUTHOR[id]].end);
+}
+// seat = la chiave del voto che si scrive (deve essere la propria), idx = indice della proposta, n = quante sono
+export function canVoteMeal({ viewer, seat, id, idx, n, slots, votes, now, shifts }) {
+  if (!viewer || seat !== viewer || !MEAL_AUTHOR[id] || !slots?.[viewer]) return false;
+  return Number.isInteger(idx) && idx >= 0 && idx < n && mealVisible({ id, votes, now, shifts });
+}
+
+const inAlbania = (lat, lng) => typeof lat === 'number' && typeof lng === 'number'
+  && lat >= 39 && lat <= 43.5 && lng >= 18.5 && lng <= 21.5;
+export function validMealOptions(opts) {
+  if (!Array.isArray(opts) || opts.length < 2 || opts.length > 3) return false;
+  return opts.every((o) => o && typeof o === 'object'
+    && Object.keys(o).every((k) => ['name', 'lat', 'lng', 'note'].includes(k))
+    && typeof o.name === 'string' && o.name.length >= 1 && o.name.length <= 60
+    && inAlbania(o.lat, o.lng)
+    && (o.note === undefined || (typeof o.note === 'string' && o.note.length <= 160)));
+}
+
+// votes = { s1: indice, ... } -> { counts, total, winner }; a parità vince la proposta elencata per prima, senza voti winner è null
+export function tallyMeal(votes, n) {
+  const counts = Array.from({ length: n }, () => 0);
+  for (const v of Object.values(votes || {})) if (Number.isInteger(v) && v >= 0 && v < n) counts[v]++;
+  const total = counts.reduce((a, b) => a + b, 0);
+  const winner = total ? counts.indexOf(Math.max(...counts)) : null;
+  return { counts, total, winner };
+}
+
+// Avviso se il posto proposto è oltre mealMaxMin di guida stimata dall'ultima tappa (lastStop e option: { lat, lng })
+export function mealDistanceWarning(lastStop, option, cfg = CONFIG) {
+  if (!lastStop || !option) return null;
+  const min = estDrive(lastStop, option);
+  return min > cfg.mealMaxMin ? `"${option.name || 'Il posto'}" è a circa ${min} minuti di guida dall'ultima tappa: meglio entro ${cfg.mealMaxMin}.` : null;
 }

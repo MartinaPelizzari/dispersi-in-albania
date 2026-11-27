@@ -19,18 +19,19 @@ export const CONFIG = {
   tripDates: { sat: '2026-12-05', sun: '2026-12-06' },
   // Orari dei turni (fuso +01:00, Albania in inverno)
   shifts: {
-    satA: { start: '2026-12-05T09:00:00+01:00', end: '2026-12-05T15:00:00+01:00' },
-    satB: { start: '2026-12-05T15:00:00+01:00', end: '2026-12-05T23:30:00+01:00' },
-    sunA: { start: '2026-12-06T09:00:00+01:00', end: '2026-12-06T15:00:00+01:00' },
-    sunB: { start: '2026-12-06T15:00:00+01:00', end: '2026-12-06T23:30:00+01:00' },
+    satA: { start: '2026-12-05T09:00:00+01:00', end: '2026-12-05T13:30:00+01:00' },
+    satB: { start: '2026-12-05T15:00:00+01:00', end: '2026-12-05T19:00:00+01:00' },
+    sunA: { start: '2026-12-06T09:00:00+01:00', end: '2026-12-06T13:30:00+01:00' },
+    sunB: { start: '2026-12-06T15:00:00+01:00', end: '2026-12-06T19:00:00+01:00' },
   },
   center: { lat: 41.3275, lng: 19.8187 }, // Tirana
   radiusKm: 100,      // raggio massimo delle fette
   urbanKm: 3,         // fascia urbana neutra
   tolDeg: 5,          // tolleranza angolare al confine
   tolKm: 1.5,         // tolleranza in km al confine
-  handoffMaxMin: 60,  // minuti massimi di guida da Tirana per l'auto alle 15:00 (fine del turno A)
+  handoffMaxMin: 60,  // minuti massimi di guida da Tirana alla fine del turno A (13:30)
   stopMin: 45,        // sosta stimata nell'ultima tappa (per calcolare la fine del turno)
+  mealMaxMin: 30,     // minuti massimi di guida stimata dall'ultima tappa al posto proposto per pranzo o cena
   aiModel: 'gemini-3.5-flash-lite',
   aiMsgLimit: 80,     // messaggi AI per persona
   aiBackend: null,    // null = automatico ('firebase' se non demo, altrimenti 'mock'); in futuro 'proxy'
