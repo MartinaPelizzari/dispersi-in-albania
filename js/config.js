@@ -1,15 +1,17 @@
 // Configurazione dell'app. Sostituisci i segnaposto "INSERISCI_..." con i valori del tuo progetto Firebase.
-// Finché apiKey inizia con "INSERISCI" l'app gira in modalità demo (localStorage e AI simulata).
+// Finché apiKey inizia con "INSERISCI", oppure con ?demo=1 nell'indirizzo, l'app gira in modalità demo (localStorage e AI simulata).
 export const firebaseConfig = {
-  apiKey: 'INSERISCI_API_KEY',
-  authDomain: 'INSERISCI_PROGETTO.firebaseapp.com',
-  projectId: 'INSERISCI_PROJECT_ID',
-  storageBucket: 'INSERISCI_PROGETTO.firebasestorage.app',
-  messagingSenderId: 'INSERISCI_SENDER_ID',
-  appId: 'INSERISCI_APP_ID',
+  apiKey: 'AIzaSyA48ycsWe876ql9SmGQJI4ymuaiyGsZDjU',
+  authDomain: 'dispersi-in-albania.firebaseapp.com',
+  projectId: 'dispersi-in-albania',
+  storageBucket: 'dispersi-in-albania.firebasestorage.app',
+  messagingSenderId: '735975664981',
+  appId: '1:735975664981:web:9517fd7e8f12cbef5853dc',
 };
 
-export const DEMO = String(firebaseConfig.apiKey).startsWith('INSERISCI');
+// Con ?demo=1 nell'indirizzo l'app resta in modalità demo anche con il progetto vero configurato
+const demoParam = typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
+export const DEMO = demoParam || String(firebaseConfig.apiKey).startsWith('INSERISCI');
 // Modalità prova (solo demo, con ?prova=1): il selettore "sei: posto N" simula gli altri amici da un solo dispositivo
 export const PROVA = DEMO && new URLSearchParams(globalThis.location?.search || '').get('prova') === '1';
 

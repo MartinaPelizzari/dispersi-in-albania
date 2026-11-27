@@ -12,7 +12,7 @@ Finché `apiKey` in `js/config.js` inizia con "INSERISCI", l'app usa localStorag
 python3 -m http.server 8080
 ```
 
-Apri http://localhost:8080. Il viaggio è uno solo (`tripId` in `js/config.js`) con 4 persone fisse (`people`: Eli, Marti, Cami, Nic): scegli chi sei e un PIN; come nell'app vera sei un solo utente e vedi solo la tua fetta, il tuo turno e il tuo piano. Per fare tutti e 4 i giocatori da un solo dispositivo apri `http://localhost:8080/?prova=1`: compare il selettore "sei: posto N" con l'etichetta "Modalità prova: simula gli altri amici" (senza il parametro il selettore non c'è). In demo `?now=` sposta l'orologio per provare le rivelazioni, per esempio `http://localhost:8080/?now=2026-12-05T16:00:00%2B01:00`.
+Apri http://localhost:8080 (con il progetto Firebase già configurato aggiungi `?demo=1`, per esempio `http://localhost:8080/?demo=1&prova=1`). Il viaggio è uno solo (`tripId` in `js/config.js`) con 4 persone fisse (`people`: Eli, Marti, Cami, Nic): scegli chi sei e un PIN; come nell'app vera sei un solo utente e vedi solo la tua fetta, il tuo turno e il tuo piano. Per fare tutti e 4 i giocatori da un solo dispositivo apri `http://localhost:8080/?prova=1`: compare il selettore "sei: posto N" con l'etichetta "Modalità prova: simula gli altri amici" (senza il parametro il selettore non c'è). In demo `?now=` sposta l'orologio per provare le rivelazioni, per esempio `http://localhost:8080/?now=2026-12-05T16:00:00%2B01:00`.
 
 Test della logica: `node --test` (42 test unitari; su Node 24 non passare la cartella `tests/`).
 
