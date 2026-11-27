@@ -4,8 +4,9 @@
     {
       "name": "dispersi",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["-m", "http.server", "8080"],
-      "port": 8080
+      "runtimeArgs": ["/Users/martinapelizzari/Desktop/Albania/tools/serve.py", "8080"],
+      "port": 8080,
+      "cwd": "/Users/martinapelizzari/Desktop/Albania"
     }
   ]
 }
