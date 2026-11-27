@@ -39,6 +39,7 @@ export function mount(root, ctx) {
     history.forEach((m) => log.append(bubble(m)));
     if (typing) log.append(h('div', { class: 'bubble ai typing', 'aria-label': 'L\'assistente sta scrivendo' }, h('span'), h('span'), h('span')));
     log.scrollTop = log.scrollHeight;
+    if (history.length) log.lastElementChild?.scrollIntoView({ block: 'end' });
   }
   function paintCounter() {
     const p = Math.min(1, used / CONFIG.aiMsgLimit);
@@ -140,8 +141,7 @@ export function mount(root, ctx) {
       meter),
     planBtn,
     log, proposalBox, outNote,
-    h('div', { class: 'chips chips--scroll' }, chips),
-    form));
+    h('div', { class: 'chat-dock' }, h('div', { class: 'chips chips--scroll' }, chips), form)));
 
   paintLog();
   paintCounter();

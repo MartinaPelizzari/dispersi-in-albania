@@ -130,3 +130,9 @@ export async function copyText(text) {
     return ok;
   }
 }
+
+// Misura la barra in alto (cresce con la barra demo): le cose che si appiccicano sotto di lei partono da qui
+const topbar = document.getElementById('top');
+if (topbar && 'ResizeObserver' in window) {
+  new ResizeObserver(() => document.documentElement.style.setProperty('--appbar-total', `${topbar.offsetHeight}px`)).observe(topbar);
+}
