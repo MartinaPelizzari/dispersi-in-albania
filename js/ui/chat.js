@@ -4,7 +4,7 @@ import { chat, generatePlan, explainAiError } from '../ai.js';
 import { classify, ZONES } from '../zone.js';
 import { TAG_LABELS } from '../logic.js';
 import { h, clear, levelBadge, icon } from './dom.js';
-import { PROPOSAL_KEY } from './editor.js';
+import { PROPOSAL_KEY, ALT_PROPOSAL_KEY } from './editor.js';
 import { localKey } from '../keys.js';
 
 export function mount(root, ctx) {
@@ -27,7 +27,7 @@ export function mount(root, ctx) {
   const proposalBox = h('div', { class: 'stack' });
   const input = h('textarea', { id: 'msg', rows: 1, placeholder: 'Chiedi qualcosa sulla tua fetta...' });
   const sendBtn = h('button', { class: 'btn btn--primary btn--icon', type: 'submit', 'aria-label': 'Invia' }, icon('ArrowUp'));
-  const planBtn = h('button', { class: 'btn btn--secondary btn--block', type: 'button', onclick: makePlan });
+  const planBtn = h('button', { class: 'btn btn--secondary btn--block', type: 'button', onclick: () => makePlan() });
   let used = 0;
   let busy = false;
   let typing = false;
@@ -105,28 +105,34 @@ export function mount(root, ctx) {
     h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
     h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, s.name), levelBadge(c)), s.tag ? h('p', { class: 'tl-clock' }, TAG_LABELS[s.tag] || '') : null, s.note ? h('p', { class: 'tl-note' }, s.note) : null));
 
-  async function makePlan() {
+  // variant: undefined (piano principale), 'rain' (piano B per la pioggia) o 'short' (alternativa più corta)
+  async function makePlan(variant) {
     if (busy) return;
     planning = true;
     setBusy(true);
     clear(proposalBox);
     try {
       await spend();
-      const plan = await generatePlan(await ctx.aiContext());
+      const plan = await generatePlan({ ...(await ctx.aiContext()), variant });
       if (dead) return;
       const stops = plan.stops.filter((s) => s && s.name && Number.isFinite(s.lat) && Number.isFinite(s.lng));
       const checked = stops.map((s) => ({ s, c: classify(s, zone) }));
       clear(proposalBox);
       if (!checked.length) { proposalBox.append(h('p', { class: 'alert', role: 'alert' }, 'L\'AI non ha proposto tappe valide. Riprova o chiedile consigli a voce.')); }
       else proposalBox.append(h('section', { class: 'card stack proposal', 'data-zone': zone },
-        h('h2', null, 'Proposta di piano'),
+        h('h2', null, variant === 'rain' ? 'Proposta di piano B per la pioggia' : variant === 'short' ? 'Proposta di alternativa più corta' : 'Proposta di piano'),
         plan.summary ? h('p', null, plan.summary) : null,
         h('ol', { class: 'timeline' }, checked.map(({ s, c }, n) => stopRow(s, c, n))),
         checked.some((x) => !x.c.ok) ? h('p', { class: 'hint' }, 'Le tappe fuori fetta non verranno inserite.') : null,
-        h('button', { class: 'btn btn--primary btn--block', type: 'button', onclick: () => {
-          try { sessionStorage.setItem(PROPOSAL_KEY, JSON.stringify(stops)); } catch { /* niente */ }
-          ctx.go('/tappe');
-        } }, 'Usa questo piano')));
+        h('div', { class: 'stack tight' },
+          h('button', { class: variant ? 'btn btn--primary btn--block' : 'btn btn--secondary btn--block', type: 'button', onclick: () => {
+            try { sessionStorage.setItem(ALT_PROPOSAL_KEY, JSON.stringify({ title: variant === 'rain' ? 'Se piove' : variant === 'short' ? 'Più corta' : 'Alternativa AI', stops })); } catch { /* niente */ }
+            ctx.go('/tappe');
+          } }, icon('Repeat', { size: 16 }), 'Salva come alternativa'),
+          h('button', { class: variant ? 'btn btn--secondary btn--block' : 'btn btn--primary btn--block', type: 'button', onclick: () => {
+            try { sessionStorage.setItem(PROPOSAL_KEY, JSON.stringify(stops)); } catch { /* niente */ }
+            ctx.go('/tappe');
+          } }, 'Usa nel piano principale'))));
     } catch (e) {
       clear(proposalBox);
       proposalBox.append(h('p', { class: 'alert', role: 'alert' }, explainAiError(e)));
@@ -135,8 +141,11 @@ export function mount(root, ctx) {
     if (!dead) setBusy(false);
   }
 
-  const chips = ['Cosa posso fare nella mia fetta?', 'Dove si mangia bene?', 'Quanto ci mette in auto?'].map((t) =>
-    h('button', { class: 'chip', type: 'button', onclick: () => send(t) }, t));
+  const chips = [
+    ...['Cosa posso fare nella mia fetta?', 'Dove si mangia bene?', 'Quanto ci mette in auto?'].map((t) => h('button', { class: 'chip', type: 'button', onclick: () => send(t) }, t)),
+    h('button', { class: 'chip', type: 'button', onclick: () => makePlan('rain') }, icon('Repeat'), 'Piano B se piove'),
+    h('button', { class: 'chip', type: 'button', onclick: () => makePlan('short') }, icon('Repeat'), 'Alternativa più corta'),
+  ];
 
   const form = h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); const t = input.value; input.value = ''; send(t); } },
     h('label', { class: 'sr', for: 'msg' }, 'Il tuo messaggio'), input, sendBtn);

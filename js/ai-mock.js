@@ -18,6 +18,9 @@ export async function chat(history, ctx) {
   let body;
   if (/mangi|pranzo|cena|ristorant|cibo|trattoria/.test(q)) {
     body = `Per mangiare nella fetta ${z.name} punta sul locale, senza cercare l'indirizzo perfetto: tave kosi, fërgesë, byrek e, vicino al mare, pesce alla griglia. Il pranzo e la cena non vanno nel piano: li decidete insieme nella scheda Pasti, con i posti proposti da chi ha il turno prima. Verifica sempre gli orari.${ctx.meal ? ` A te tocca proporre ${ctx.meal.kind === 'pranzo' ? 'il pranzo' : 'la cena'} del ${ctx.meal.day === 'sat' ? 'sabato' : 'domenica'}: apri la scheda Pasti e inserisci 2 o 3 posti (o chiedimi 3 proposte lì).` : ''}`;
+  } else if (/piov|pioggia|maltempo|piano b|alternativ|imprevist|traffico|stanc/.test(q)) {
+    const ins = all.filter((p) => p.tag === 'storia');
+    body = `Per un piano B nella fetta ${z.name} punta su soste brevi e al coperto${ins.length ? `:\n${fmt(ins)}` : ', vicino a Tirana, che è più facile da raggiungere'}. Quando hai un'idea, apri la scheda Tappe: lì puoi tenere fino a 3 alternative al piano principale, che resta quello che conta per i turni. Oppure usa i suggerimenti "Piano B se piove" e "Alternativa più corta" qui sotto, e salva la proposta come alternativa.`;
   } else if (/mare|spiagg|costa/.test(q)) {
     const m = by('mare');
     body = m.length ? `Per il mare nella fetta ${z.name}:\n${fmt(m)}` : `La fetta ${z.name} non ha costa. Per il mare servirebbe la fetta Ovest o Nord: qui meglio puntare su altro.`;
@@ -39,16 +42,21 @@ export async function generatePlan(ctx) {
   await sleep(900);
   // Piano senza orari né pasti: 3 tappe vicine tra loro, partendo dal punto più vicino a Tirana
   let pos = CONFIG.center;
-  const left = [...placesOf(ctx.zone)];
+  const rain = ctx.variant === 'rain';
+  const short = ctx.variant === 'short';
+  // piano B per il maltempo: niente luoghi di natura o di mare, se ce ne sono altri; versione corta: 2 tappe
+  let left = [...placesOf(ctx.zone)];
+  if (rain && left.some((p) => p.tag !== 'natura' && p.tag !== 'mare')) left = left.filter((p) => p.tag !== 'natura' && p.tag !== 'mare');
   const stops = [];
-  while (stops.length < 3 && left.length) {
+  while (stops.length < (short ? 2 : 3) && left.length) {
     left.sort((a, b) => haversine(pos, a) - haversine(pos, b));
     const p = left.shift();
-    const tag = p.tag === 'natura' || p.tag === 'mare' || p.tag === 'storia' ? 'luce' : '';
-    stops.push({ name: p.name, lat: p.lat, lng: p.lng, dur: 60, tag, note: p.desc });
+    const tag = !rain && (p.tag === 'natura' || p.tag === 'mare' || p.tag === 'storia') ? 'luce' : '';
+    stops.push({ name: p.name, lat: p.lat, lng: p.lng, dur: short ? 45 : 60, tag, note: p.desc });
     pos = p;
   }
-  return { summary: 'Piano simulato (demo): tappe vicine tra loro, scelte dai luoghi curati della fetta, senza orari e senza pasti.', stops };
+  const what = rain ? 'Piano B per la pioggia simulato' : short ? 'Alternativa più corta simulata' : 'Piano simulato';
+  return { summary: `${what} (demo): tappe vicine tra loro, scelte dai luoghi curati della fetta, senza orari e senza pasti.`, stops };
 }
 
 // Posti per pranzo o cena: i luoghi curati della fetta più vicini all'ultima tappa (o a Tirana)

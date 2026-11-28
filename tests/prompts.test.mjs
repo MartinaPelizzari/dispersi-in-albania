@@ -13,3 +13,15 @@ test('mealPrompt: pranzo e cena senza segnaposto, con la preposizione giusta', (
   assert.match(mealPrompt(ctx, 'pranzo'), /si riparte alle 15:00/);
   assert.match(mealPrompt({ ...ctx, lastStop: null }, 'cena'), /guida da Tirana/);
 });
+
+test('systemPrompt e planPrompt: conoscono le alternative e le varianti, senza segnaposto', async () => {
+  const { systemPrompt, planPrompt } = await import('../js/prompts.js');
+  const alts = [{ title: 'Se piove', stops: [{ name: 'A' }, { name: 'B' }] }];
+  const sys = systemPrompt({ zone: 'N', alts });
+  assert.match(sys, /"Se piove" \(2 tappe\)/);
+  assert.match(sys, /unico che conta per "pronto"/);
+  assert.match(systemPrompt({ zone: 'N', alts: [] }), /Per ora non ne ha salvate/);
+  assert.match(planPrompt({ zone: 'N', variant: 'rain' }), /maltempo/);
+  assert.match(planPrompt({ zone: 'N', variant: 'short' }), /più corta/);
+  for (const p of [sys, planPrompt({ zone: 'N', variant: 'rain', stops: [{ name: 'X', dur: 60 }] })]) assert.ok(!p.includes('${'));
+});

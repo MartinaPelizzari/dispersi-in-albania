@@ -348,3 +348,71 @@ test('chat: solo il titolare, al massimo 60 voci valide', () => {
   assert.ok(!validChat([{ role: 'ai', text: 'x' }]));
   assert.ok(!validChat([{ role: 'user', text: 'x'.repeat(4001) }]));
 });
+
+// ---------- Alternative al piano principale ----------
+import { canReadAlts, canWriteAlts, validAlts, swapWithMain, describeAlts, OLD_MAIN_TITLE } from '../js/logic.js';
+
+const stop = (name) => ({ name, lat: 41.3, lng: 19.8, dur: 60, tag: '', note: '' });
+const ALT_SLOTS = { s1: { shift: 'satA' }, s2: { shift: 'satB' }, s3: { shift: 'sunA' }, s4: { shift: 'sunB' } };
+const T0 = (k) => new Date(CONFIG.shifts[k].start);
+const T1 = (k) => new Date(CONFIG.shifts[k].end);
+
+test('alternative: le legge il titolare sempre, gli altri solo dopo la rivelazione (come il piano)', () => {
+  const base = { slots: ALT_SLOTS, votes: {}, shifts: CONFIG.shifts };
+  assert.equal(canReadAlts({ ...base, viewer: 's1', owner: 's1', now: new Date(0) }), true);
+  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now: new Date(T0('satA') - 1) }), false);
+  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now: T0('satA') }), true);
+  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now: new Date(0), votes: { s1: 1, s2: 1, s3: 1, s4: 1 } }), true);
+  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now: new Date(0), votes: { s1: 1, s2: 1, s3: 1 } }), false);
+  assert.equal(canReadAlts({ ...base, viewer: null, owner: 's1', now: T0('satA') }), false);
+  for (const now of [new Date(0), T0('satA'), T1('sunB')]) {
+    assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now }), canReadPlan({ ...base, viewer: 's2', owner: 's1', now }));
+  }
+});
+
+test('alternative: scrive solo il titolare, dopo l\'estrazione e prima della fine del suo turno', () => {
+  const b = { viewer: 's1', owner: 's1', drawn: true, slots: ALT_SLOTS, shifts: CONFIG.shifts };
+  assert.equal(canWriteAlts({ ...b, now: new Date(T1('satA') - 1) }), true);
+  assert.equal(canWriteAlts({ ...b, now: T1('satA') }), false);
+  assert.equal(canWriteAlts({ ...b, now: new Date(0), slots: null }), true);       // turno non ancora deciso
+  assert.equal(canWriteAlts({ ...b, now: new Date(0), drawn: false }), false);     // prima dell'estrazione
+  assert.equal(canWriteAlts({ ...b, now: new Date(0), viewer: 's2' }), false);     // non è il suo posto
+  assert.equal(canWriteAlts({ ...b, now: new Date(0), viewer: null }), false);
+});
+
+test('alternative: validAlts accetta fino a 3 voci con titolo 1-40 caratteri e al massimo 12 tappe', () => {
+  const alt = (title = 'Se piove', n = 2) => ({ title, stops: Array.from({ length: n }, (_, i) => stop(`T${i}`)) });
+  assert.equal(validAlts([]), true);
+  assert.equal(validAlts([alt(), alt('B'), alt('C', 0)]), true);
+  assert.equal(validAlts([alt(), alt(), alt(), alt()]), false);
+  assert.equal(validAlts([alt('')]), false);
+  assert.equal(validAlts([alt('   ')]), false);
+  assert.equal(validAlts([alt('x'.repeat(40))]), true);
+  assert.equal(validAlts([alt('x'.repeat(41))]), false);
+  assert.equal(validAlts([alt('ok', 12)]), true);
+  assert.equal(validAlts([alt('ok', 13)]), false);
+  assert.equal(validAlts([{ title: 'ok', stops: 'no' }]), false);
+  assert.equal(validAlts([{ title: 'ok', stops: [{ lat: 1 }] }]), false);
+  assert.equal(validAlts(null), false);
+  assert.equal(validAlts({}), false);
+});
+
+test('alternative: rendere principale scambia, il vecchio principale prende il posto', () => {
+  const main = [stop('Krujë')];
+  const items = [{ title: 'Se piove', stops: [stop('Museo')] }, { title: 'Corta', stops: [stop('Caffè')] }];
+  const r = swapWithMain(main, items, 0);
+  assert.deepEqual(r.main.map((s) => s.name), ['Museo']);
+  assert.deepEqual(r.items.map((a) => [a.title, a.stops[0].name]), [[OLD_MAIN_TITLE, 'Krujë'], ['Corta', 'Caffè']]);
+  assert.equal(validAlts(r.items), true);
+  assert.deepEqual(items[0].stops.map((s) => s.name), ['Museo']); // l'originale non cambia
+  // principale vuoto: l'alternativa sparisce invece di diventare una voce vuota
+  assert.deepEqual(swapWithMain([], items, 1).items.map((a) => a.title), ['Se piove']);
+  // alternativa vuota o inesistente: niente scambio
+  assert.equal(swapWithMain(main, [{ title: 'Vuota', stops: [] }], 0), null);
+  assert.equal(swapWithMain(main, items, 5), null);
+});
+
+test('alternative: describeAlts riassume titoli e numero di tappe', () => {
+  assert.equal(describeAlts([]), '');
+  assert.equal(describeAlts([{ title: 'Se piove', stops: [stop('A'), stop('B')] }, { title: 'Corta', stops: [stop('C')] }]), '"Se piove" (2 tappe); "Corta" (1 tappa)');
+});

@@ -44,6 +44,7 @@ export function canReadSlot({ viewer, owner, slots, votes, now, shifts }) {
 }
 export const canReadAssign = canReadSlot;
 export const canReadPlan = canReadSlot;
+export const canReadAlts = canReadSlot; // alts/{s}: stesse regole del piano
 
 // Specchio delle regole su handoffs/{day}: lo legge solo chi ha il turno B di quel giorno
 export function canReadHandoff({ viewer, day, slots }) {
@@ -319,3 +320,37 @@ export const CHAT_TEXT_MAX = 4000;
 export const canAccessChat = ({ viewer, owner }) => !!viewer && viewer === owner;
 export const validChat = (m) => Array.isArray(m) && m.length <= CHAT_MAX
   && m.every((x) => x && (x.role === 'user' || x.role === 'model') && typeof x.text === 'string' && x.text.length <= CHAT_TEXT_MAX);
+
+// ---------- Alternative al piano principale (alts/{s}, specchio di firestore.rules) ----------
+export const ALTS_MAX = 3;
+export const ALT_TITLE_MAX = 40;
+export const ALT_STOPS_MAX = 12;
+export const OLD_MAIN_TITLE = 'Piano di prima';
+export const defaultAltTitle = (n) => `Alternativa ${n}`;
+
+// Scrive solo il titolare, dopo l'estrazione e prima della fine del proprio turno (se il turno è noto): come plans/{s}
+export function canWriteAlts({ viewer, owner, drawn, slots, now, shifts }) {
+  if (!viewer || viewer !== owner || !drawn) return false;
+  const sh = slots?.[owner]?.shift;
+  return !sh || now < new Date(shifts[sh].end);
+}
+
+// Controllo del client sulle voci (le regole verificano solo che sia una lista di al massimo 3)
+export function validAlts(items) {
+  return Array.isArray(items) && items.length <= ALTS_MAX && items.every((a) => a && typeof a === 'object'
+    && typeof a.title === 'string' && a.title.trim().length >= 1 && a.title.length <= ALT_TITLE_MAX
+    && Array.isArray(a.stops) && a.stops.length <= ALT_STOPS_MAX
+    && a.stops.every((x) => x && typeof x === 'object' && typeof x.name === 'string' && x.name.length >= 1));
+}
+
+// Rende principale l'alternativa `idx`: il vecchio principale prende il suo posto (o sparisce se era vuoto).
+// -> { main: stops, items } oppure null se l'alternativa non esiste o è vuota.
+export function swapWithMain(mainStops, items, idx) {
+  const alt = items?.[idx];
+  if (!alt || !alt.stops.length) return null;
+  const rest = items.map((a, i) => (i === idx ? (mainStops.length ? { title: OLD_MAIN_TITLE, stops: mainStops } : null) : a)).filter(Boolean);
+  return { main: alt.stops, items: rest };
+}
+
+// Una riga per il contesto AI: titoli e numero di tappe, niente di più
+export const describeAlts = (items) => (items || []).map((a) => `"${a.title}" (${a.stops.length} ${a.stops.length === 1 ? 'tappa' : 'tappe'})`).join('; ');

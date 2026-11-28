@@ -4,7 +4,7 @@
 import { CONFIG } from './config.js';
 import { demoKeysToClear, DEMO_VERSION_KEY, localKey } from './keys.js';
 import { now } from './clock.js';
-import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canAccessChat, validChat, canVoteMeal, validMealOptions, pinHash, fail, SEATS } from './logic.js';
+import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canAccessChat, validChat, canReadAlts, canWriteAlts, validAlts, canVoteMeal, validMealOptions, pinHash, fail, SEATS } from './logic.js';
 
 // Versione del formato dei dati demo: se cambia, lo stato vecchio (con tutte le assegnazioni in chiaro) viene svuotato.
 const VERSION = '5';
@@ -27,7 +27,7 @@ const need = (code) => {
   if (!t) {
     t = {
       trip: { names: CONFIG.people, shifts: CONFIG.shifts, votes: {}, createdAt: now().toISOString() },
-      seats: {}, pins: {}, draw: null, assign: null, summary: {}, sched: null, slots: null, plans: {}, handoffs: {}, meals: {}, usage: {},
+      seats: {}, pins: {}, draw: null, assign: null, summary: {}, sched: null, slots: null, plans: {}, alts: {}, handoffs: {}, meals: {}, usage: {},
     };
     write(code, t);
   }
@@ -145,6 +145,35 @@ export default {
     const sh = t.slots?.[seat]?.shift;
     if (sh && now() >= new Date(t.trip.shifts[sh].end)) throw fail('closed', 'Il turno è finito: il piano non si può più modificare.');
     t.plans[seat] = { stops, updatedAt: now().toISOString() };
+    write(code, t);
+  },
+
+  // Alternative al piano principale (stessi permessi di alts/{s} nelle regole)
+  async getAlts(code, owner, viewer) {
+    const t = need(code);
+    if (!canReadAlts({ viewer, owner, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts })) return { secret: true };
+    return { alts: t.alts?.[owner]?.items || null };
+  },
+
+  async loadAlts(code, seat) {
+    return (await this.getAlts(code, seat, seat)).alts || [];
+  },
+
+  watchAlts(code, seat, cb) {
+    const emit = () => cb({ items: need(code).alts?.[seat]?.items || [] });
+    window.addEventListener('dispersi-demo', emit);
+    window.addEventListener('storage', emit);
+    emit();
+    return () => { window.removeEventListener('dispersi-demo', emit); window.removeEventListener('storage', emit); };
+  },
+
+  async saveAlts(code, seat, items) {
+    const t = need(code);
+    if (!canWriteAlts({ viewer: seat, owner: seat, drawn: !!t.draw, slots: t.slots, now: now(), shifts: t.trip.shifts })) {
+      throw fail('closed', 'Il turno è finito o il posto non è tuo: le alternative non si possono salvare.');
+    }
+    if (!validAlts(items)) throw fail('invalid', 'Le alternative non sono valide: massimo 3, ognuna con un titolo di 1-40 caratteri.');
+    t.alts = { ...t.alts, [seat]: { items: JSON.parse(JSON.stringify(items)), updatedAt: now().toISOString() } };
     write(code, t);
   },
 

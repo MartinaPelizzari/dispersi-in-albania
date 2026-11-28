@@ -87,6 +87,8 @@ function writeSchedule(db, slots = Object.fromEntries(SEATS.map((s) => [s, { shi
     for (const day of ['sat', 'sun']) tx.set(T(db, 'handoffs', day), { ...handoffs[day], label: 'Prova', at: serverTimestamp() });
   });
 }
+const altsOf = (n = 2) => Array.from({ length: n }, (_, i) => ({ title: `Alt ${i + 1}`, stops: [{ name: 'Museo', lat: 41.3, lng: 19.8, dur: 60, tag: '', note: '' }] }));
+const saveAlts = (db, seat, items = altsOf()) => setDoc(T(db, 'alts', seat), { items, updatedAt: serverTimestamp() });
 const savePlan = (db, seat, stops = [{ name: 'Kruja', time: '10:00' }]) => setDoc(T(db, 'plans', seat), { stops, updatedAt: serverTimestamp() });
 const vote = (db, seat) => updateDoc(T(db), { [`votes.${seat}`]: true });
 const OPT = (name, lat = 41.3, lng = 19.8) => ({ name, lat, lng });
@@ -485,6 +487,81 @@ describe('salvataggio del piano', () => {
     await stDraw();
     await ok(savePlan(dbOf(U.s1), 's1'));
     await ko(deleteDoc(T(dbOf(U.s1), 'plans', 's1')));
+  });
+});
+
+describe('alternative (alts/{s})', () => {
+  test('prima dell\'estrazione: negato', async () => {
+    await stJoin();
+    await ko(saveAlts(dbOf(U.s1), 's1'));
+  });
+  test('il titolare scrive, aggiorna e legge (anche prima della pianificazione)', async () => {
+    await stDraw();
+    await ok(saveAlts(dbOf(U.s1), 's1'));
+    await ok(saveAlts(dbOf(U.s1), 's1', altsOf(3)));
+    await ok(saveAlts(dbOf(U.s1), 's1', []));
+    const s = await ok(getDoc(T(dbOf(U.s1), 'alts', 's1')));
+    assert.deepEqual(s.data().items, []);
+  });
+  test('il titolare scrive e legge dopo la pianificazione', async () => {
+    await stSchedule();
+    await ok(saveAlts(dbOf(U.s2), 's2'));
+    const s = await ok(getDoc(T(dbOf(U.s2), 'alts', 's2')));
+    assert.equal(s.data().items.length, 2);
+  });
+  test('gli altri membri non leggono prima della rivelazione e leggono dopo', async () => {
+    await seedFull(); // satA (s1) iniziato; gli altri turni nel futuro
+    await env.withSecurityRulesDisabled(async (c) => { for (const s of SEATS) await setDoc(T(c.firestore(), 'alts', s), { items: altsOf(1), updatedAt: Timestamp.now() }); });
+    for (const s of ['s2', 's3', 's4']) await ok(getDoc(T(dbOf(U[s]), 'alts', 's1')));
+    await ko(getDoc(T(dbOf(U.s1), 'alts', 's2')));
+    await ko(getDoc(T(dbOf(U.s1), 'alts', 's4')));
+    await ok(getDoc(T(dbOf(U.s4), 'alts', 's4')));
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'alts', 's1')));
+  });
+  test('voto unanime: rivela le alternative di tutti; 3 voti su 4 no', async () => {
+    await seedFull({ votes: { s1: true, s2: true, s3: true, s4: true } });
+    await ok(getDoc(T(dbOf(U.s1), 'alts', 's4')));
+    await env.clearFirestore();
+    await seedFull({ votes: { s1: true, s2: true, s3: true } });
+    await ko(getDoc(T(dbOf(U.s1), 'alts', 's4')));
+  });
+  test('alternative di un altro posto: scrittura negata', async () => {
+    await stDraw();
+    await ko(saveAlts(dbOf(U.s1), 's2'));
+  });
+  test('più di 3 alternative: rifiutate; items non lista: rifiutato', async () => {
+    await stDraw();
+    await ko(saveAlts(dbOf(U.s1), 's1', altsOf(4)));
+    await ko(setDoc(T(dbOf(U.s1), 'alts', 's1'), { items: 'x', updatedAt: serverTimestamp() }));
+    await ko(setDoc(T(dbOf(U.s1), 'alts', 's1'), { items: { a: 1 }, updatedAt: serverTimestamp() }));
+  });
+  test('chiavi in più o mancanti, updatedAt non del server: rifiutati', async () => {
+    await stDraw();
+    await ko(setDoc(T(dbOf(U.s1), 'alts', 's1'), { items: [], updatedAt: serverTimestamp(), extra: 1 }));
+    await ko(setDoc(T(dbOf(U.s1), 'alts', 's1'), { items: [] }));
+    await ko(setDoc(T(dbOf(U.s1), 'alts', 's1'), { updatedAt: serverTimestamp() }));
+    await ko(setDoc(T(dbOf(U.s1), 'alts', 's1'), { items: [], updatedAt: Timestamp.now() }));
+  });
+  test('list e delete negati', async () => {
+    await stDraw();
+    await ok(saveAlts(dbOf(U.s1), 's1'));
+    await ko(getDocs(collection(dbOf(U.s1), 'trips', code, 'alts')));
+    await ko(deleteDoc(T(dbOf(U.s1), 'alts', 's1')));
+  });
+  test('scrittura dopo la fine del proprio turno: negata (turno in corso: ok)', async () => {
+    const now = Date.now();
+    const mk = (a, b) => ({ start: Timestamp.fromMillis(now + a * 3600e3), end: Timestamp.fromMillis(now + b * 3600e3) });
+    await seedFull({ shifts: { satA: mk(-6, -1), satB: mk(-1, 5), sunA: mk(24, 30), sunB: mk(30, 36) } });
+    await ko(saveAlts(dbOf(U.s1), 's1'));
+    await ok(saveAlts(dbOf(U.s2), 's2'));
+    await ok(saveAlts(dbOf(U.s3), 's3'));
+  });
+  test('scrivere le alternative non tocca plans né summary', async () => {
+    await stDraw();
+    await ok(saveAlts(dbOf(U.s1), 's1'));
+    let p;
+    await env.withSecurityRulesDisabled(async (c) => { p = [(await getDoc(T(c.firestore(), 'plans', 's1'))).exists(), (await getDoc(T(c.firestore(), 'summary', 's1'))).exists()]; });
+    assert.deepEqual(p, [false, false]);
   });
 });
 

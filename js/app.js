@@ -33,6 +33,8 @@ const ctx = {
     const day = shift ? shiftDay(shift) : null;
     let stops = [];
     try { stops = (await store.getPlan(ctx.code, ctx.seat, ctx.seat)).plan?.stops || []; } catch { /* senza tappe salvate si va avanti */ }
+    let alts = [];
+    try { alts = await store.loadAlts(ctx.code, ctx.seat); } catch { /* senza alternative si va avanti */ }
     const lastStop = stops.at(-1) ? { name: stops.at(-1).name, lat: stops.at(-1).lat, lng: stops.at(-1).lng } : null;
     // pasto da proporre: pranzo per chi ha la mattina, cena per chi ha il pomeriggio
     const meal = shift ? { id: `${day}-${shiftPart(shift) === 'A' ? 'pranzo' : 'cena'}`, kind: shiftPart(shift) === 'A' ? 'pranzo' : 'cena', day } : null;
@@ -40,7 +42,7 @@ const ctx = {
       zone: mine.zone, shiftKey: shift, shift: shift ? st.trip.shifts[shift] : null, meal, lastStop,
       name: st.trip.names[SEATS.indexOf(ctx.seat)],
       handoff: shift && shiftPart(shift) === 'B' && st.handoffs?.[day]?.label !== 'Nessun piano' ? st.handoffs?.[day] || null : null,
-      stops,
+      stops, alts,
     };
   },
   async release() { // "non sono io": libera il posto prima dell'estrazione

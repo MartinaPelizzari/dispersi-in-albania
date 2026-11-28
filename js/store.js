@@ -5,6 +5,8 @@
 //   watchTrip(code, seat, cb) -> unsub   cb({ trip, seats, drawn, mine, summaries, scheduled, slot, handoffs } | { error })
 //   runDraw(code) (estrae le sole fette)   writeSchedule(code, { slots, handoffs })   saveSummary / deleteSummary(code, seat)
 //   getAssign / getSlot / getPlan(code, owner, viewer) -> { assign | slot | plan } | { secret: true }
+//   getAlts(code, owner, viewer) -> { alts: items | null } | { secret: true }   loadAlts(code, seat) -> items   watchAlts(code, seat, cb) -> unsub   cb({ items } | { error })
+//   saveAlts(code, seat, items)  (alternative al piano principale: items = [{ title, stops }], al massimo 3)
 //   savePlan(code, seat, stops)  saveHandoff(code, day, handoff)  vote(code, seat)
 //   watchMeal(code, id, cb, seat?) -> unsub   cb({ meal: {options, votes, at} | null } | { secret: true } | { error })
 //     (id in MEAL_IDS; `seat` serve solo alla demo per sapere chi guarda)

@@ -247,6 +247,47 @@ export default {
     }
   },
 
+  // Alternative al piano principale: trips/{t}/alts/{seat} = { items: [{ title, stops }], updatedAt }.
+  // getAlts segue lo schema di getPlan (titolare sempre, altri dopo la rivelazione): { alts: items | null } | { secret: true }
+  async getAlts(code, owner) {
+    await uid();
+    try {
+      const s = await getDoc(sub(code, 'alts', owner));
+      return { alts: s.exists() && Array.isArray(s.data().items) ? s.data().items : null };
+    } catch (e) {
+      if (denied(e)) return { secret: true };
+      throw e;
+    }
+  },
+
+  async loadAlts(code, seat) {
+    const r = await this.getAlts(code, seat);
+    return r.alts || [];
+  },
+
+  // cb({ items }) a ogni cambiamento delle alternative del titolare; cb({ error }) se la lettura fallisce
+  watchAlts(code, seat, cb) {
+    let off = () => {};
+    let dead = false;
+    uid().then(() => {
+      if (dead) return;
+      off = onSnapshot(sub(code, 'alts', seat),
+        (s) => cb({ items: s.exists() && Array.isArray(s.data().items) ? s.data().items : [] }),
+        (e) => cb(denied(e) ? { items: [] } : { error: e }));
+    }).catch((e) => cb({ error: e }));
+    return () => { dead = true; off(); };
+  },
+
+  async saveAlts(code, seat, items) {
+    await uid();
+    try {
+      await setDoc(sub(code, 'alts', seat), { items: clean(items), updatedAt: serverTimestamp() });
+    } catch (e) {
+      if (denied(e)) throw fail('closed', 'Il turno è finito o il posto non è tuo: le alternative non si possono salvare.');
+      throw e;
+    }
+  },
+
   async saveHandoff(code, day, h) {
     await uid();
     await setDoc(sub(code, 'handoffs', day), { ...h, at: serverTimestamp() });

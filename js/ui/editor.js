@@ -6,23 +6,30 @@ import { localKey } from '../keys.js';
 import { now } from '../clock.js';
 import {
   shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, planTimeline, planSummary, durationWarnings, fmtDur,
-  cellPoint, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, A_START, B_START, A_END, B_END,
+  cellPoint, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, A_START, B_START, A_END, B_END,
 } from '../logic.js';
 import { ZONES, classify, haversine } from '../zone.js';
 import { placesOf } from '../places.js';
 import * as geo from '../geo.js';
-import { h, clear, SHIFT_WHEN, levelBadge, icon, zoneTag, toast } from './dom.js';
+import { h, clear, SHIFT_WHEN, levelBadge, icon, zoneTag, toast, ask } from './dom.js';
 import { zoneMap } from './map.js';
 import { placeSearch, resultRow } from './place-search.js';
 import { mealWatcher, mealWinner } from './meal-watch.js';
 
 export const PROPOSAL_KEY = localKey('proposal');
+export const ALT_PROPOSAL_KEY = localKey('proposal-alt'); // proposta dell'AI da salvare come alternativa: { title, stops }
 
 export function mount(root, ctx) {
   const zone = ctx.state.mine.zone;
   const z = ZONES[zone];
-  let stops = [];
-  let dirty = false;
+  // `stops` è la lista che si sta modificando: è sempre lo stesso array di mainStops (piano principale) o di alts[n-1].stops
+  let mainStops = [];
+  let alts = [];       // alternative: [{ title, stops }], al massimo ALTS_MAX
+  let tab = 0;         // 0 = piano principale, n = alternativa n
+  let stops = mainStops;
+  let dirtyMain = false;
+  let dirtyAlts = false;
+  let altsOk = true;   // falso se la lettura delle alternative è fallita: meglio non salvarne di nuove che sovrascrivere quelle che ci sono
   let map;
   let evalTimer;
   let evalSeq = 0;
@@ -43,7 +50,7 @@ export function mount(root, ctx) {
     const scheduled = !!shiftKey;
     const ready = !!st.summaries?.[ctx.seat];
     const closed = !!shift && now() >= new Date(shift.end);
-    const locked = closed || (ready && !scheduled);
+    const locked = closed || (tab === 0 && ready && !scheduled); // le alternative non hanno "pronto": si bloccano solo a turno finito
     const ho = day && part === 'B' && st.handoffs?.[day] && st.handoffs[day].label !== 'Nessun piano' ? st.handoffs[day] : null;
     return { st, shiftKey, part, day, shift, scheduled, ready, closed, locked, ho };
   };
@@ -56,7 +63,9 @@ export function mount(root, ctx) {
   const constraintBox = h('section', { class: 'card stack', 'aria-live': 'polite' });
   const searchBox = h('div', { class: 'stack' });
   const saveState = h('span', { class: 'savebar-state' }, 'Modifiche non salvate');
-  const saveBtn = h('button', { class: 'btn btn--primary btn--lg btn--block', type: 'button', onclick: save }, 'Salva il piano');
+  const saveBtn = h('button', { class: 'btn btn--primary btn--lg btn--block', type: 'button', onclick: () => (tab ? saveAlt() : save()) }, 'Salva il piano');
+  const tabsBox = h('div', { class: 'plan-tabs', role: 'tablist', 'aria-label': 'Piano principale e alternative' });
+  const altBox = h('section', { class: 'card stack alt-panel' });
   const readyBtn = h('button', { class: 'btn btn--secondary btn--block', type: 'button', onclick: markReady }, icon('Flag'), 'Il mio piano è pronto');
   const reopenBtn = h('button', { class: 'btn btn--ghost btn--block', type: 'button', onclick: reopen }, icon('Undo2'), 'Riapri il piano');
   const readyNote = h('p', { class: 'alert alert--ok', role: 'status' }, 'Il tuo piano è pronto. Aspettiamo gli altri: quando lo saranno tutti, l\'app assegna i turni.');
@@ -66,23 +75,39 @@ export function mount(root, ctx) {
   const subtitle = h('span', { class: 'eyebrow' });
   // Bozza locale: le modifiche non salvate sopravvivono a chiusura o ricarica (anche per un aggiornamento dell'app).
   // Resta sul telefono e non tocca plans/{s}: così non cambia lo stato "pronto" né il riassunto condiviso.
+  // Il piano principale e le alternative hanno bozze separate (chiavi per modalità, come il resto).
   const draftKey = localKey(`draft:plan:${ctx.code}:${ctx.seat}`);
+  const altsDraftKey = localKey(`draft:alts:${ctx.code}:${ctx.seat}`);
+  const plainStop = (s) => ({ name: s.name, lat: s.lat, lng: s.lng, dur: s.dur, tag: s.tag, note: s.note, check: s.check });
+  const plainOf = (list) => list.map(plainStop);
+  const plain = () => plainOf(stops);
+  const altsPlain = () => alts.map((a) => ({ title: a.title.trim() || a.title, stops: plainOf(a.stops) }));
+  const fullStop = (s) => ({ dur: 60, tag: '', note: '', ...s });
+  const isDirty = () => (tab ? dirtyAlts : dirtyMain);
+  const persist = (key, on, value) => { try { if (on) localStorage.setItem(key, JSON.stringify(value())); else localStorage.removeItem(key); } catch { /* niente */ } };
   const setDirty = (d) => {
-    dirty = d; saveBar.dataset.dirty = String(d);
-    try { if (d) localStorage.setItem(draftKey, JSON.stringify(plain())); else localStorage.removeItem(draftKey); } catch { /* niente */ }
+    if (tab) { dirtyAlts = d; persist(altsDraftKey, d, altsPlain); } else { dirtyMain = d; persist(draftKey, d, () => plainOf(mainStops)); }
+    saveBar.dataset.dirty = String(d);
   };
+  const readDraft = (key) => { try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; } };
+  const dropDraft = (key) => { try { localStorage.removeItem(key); } catch { /* niente */ } };
   function restoreDraft() {
-    let raw = null;
-    try { raw = localStorage.getItem(draftKey); } catch { return false; }
-    if (!raw) return false;
-    let list = null;
-    try { list = JSON.parse(raw); } catch { /* bozza illeggibile */ }
-    if (!Array.isArray(list) || mode().locked || raw === JSON.stringify(plain())) { try { localStorage.removeItem(draftKey); } catch { /* niente */ } return false; }
-    stops = list.map((s) => ({ dur: 60, tag: '', note: '', ...s }));
-    setDirty(true);
-    notice.textContent = 'Ho ripristinato le modifiche che non avevi ancora salvato. Controllale e salva.';
-    notice.className = 'alert alert--info';
-    return true;
+    let restored = false;
+    const list = readDraft(draftKey);
+    if (list !== null) {
+      if (!Array.isArray(list) || mode().locked || JSON.stringify(list) === JSON.stringify(plainOf(mainStops))) dropDraft(draftKey);
+      else { mainStops = list.map(fullStop); stops = mainStops; dirtyMain = true; restored = true; }
+    }
+    const al = readDraft(altsDraftKey);
+    if (al !== null) {
+      if (!validAlts(al) || mode().closed || JSON.stringify(al) === JSON.stringify(altsPlain())) dropDraft(altsDraftKey);
+      else { alts = al.map((a) => ({ title: a.title, stops: a.stops.map(fullStop) })); dirtyAlts = true; restored = true; }
+    }
+    if (restored) {
+      notice.textContent = 'Ho ripristinato le modifiche che non avevi ancora salvato. Controllale e salva.';
+      notice.className = 'alert alert--info';
+    }
+    return restored;
   }
   const changed = () => { setDirty(true); renderList(); scheduleEval(); };
 
@@ -183,13 +208,16 @@ export function mount(root, ctx) {
 
   function renderBar() {
     const m = mode();
+    const alt = tab > 0;
     saveBtn.disabled = m.locked;
     saveBtn.hidden = m.locked && !m.closed ? true : false;
-    readyBtn.hidden = m.scheduled || m.ready || m.closed;
+    saveBtn.textContent = alt ? 'Salva alternativa' : 'Salva il piano';
+    saveBar.dataset.dirty = String(isDirty());
+    readyBtn.hidden = alt || m.scheduled || m.ready || m.closed;
     readyBtn.disabled = !stops.length || !fits;
-    readyNote.hidden = !(m.ready && !m.scheduled);
-    reopenBtn.hidden = !(m.ready && !m.scheduled);
-    subtitle.textContent = m.scheduled ? `Il tuo piano va ${SHIFT_WHEN[m.shiftKey]}` : 'Turno da decidere';
+    readyNote.hidden = alt || !(m.ready && !m.scheduled);
+    reopenBtn.hidden = alt || !(m.ready && !m.scheduled);
+    subtitle.textContent = alt ? 'Alternativa: il piano principale non cambia' : m.scheduled ? `Il tuo piano va ${SHIFT_WHEN[m.shiftKey]}` : 'Turno da decidere';
   }
 
   // ---------- Misure e vincoli ----------
@@ -201,7 +229,8 @@ export function mount(root, ctx) {
   }
 
   // Guida tra tappe, riassunto e (se il turno è noto) orari calcolati. appr = guida da Tirana alla prima tappa
-  async function measure() {
+  async function measure(list = stops) {
+    const stops = list; // le misure valgono per la lista data (principale o alternativa)
     const m = mode();
     const between = [];
     let approx = false;
@@ -233,7 +262,7 @@ export function mount(root, ctx) {
     const out = [h('h2', null, 'Durata e vincoli')];
     if (!stops.length) {
       timeline = null;
-      fits = true;
+      if (tab === 0) fits = true;
       out.push(h('p', { class: 'hint' }, 'Quando hai le tappe, calcolo la durata del piano e controllo che entri in un turno.'));
       return paint(out);
     }
@@ -248,10 +277,10 @@ export function mount(root, ctx) {
     if (!m.scheduled) {
       const dw = durationWarnings(r.summary.durMin, r.appr.min);
       warnings.push(...dw);
-      fits = fitsAny(r);
+      if (tab === 0) fits = fitsAny(r);
       out.push(h('p', { class: 'hint' }, `Da Tirana alla prima tappa: circa ${Math.round(r.appr.min)} minuti; in tutto, viaggi compresi, ${fmtDur(r.appr.min + r.summary.durMin)}. Ideale: 3-3,5 ore, massimo 4. Di pomeriggio la luce c'è solo fino alle ${fmtHM(SUNSET)}.`));
     } else {
-      fits = true;
+      if (tab === 0) fits = true;
       const end = r.tl.end;
       out.push(h('p', null, `Fine stimata: ${fmtHM(Math.round(end))}. Rientro a Tirana dall'ultima tappa: circa ${Math.round(r.back.min)} minuti.`));
       warnings.push(...checkConstraints({ kind: m.part, endMin: end, driveMin: r.back.min }).warnings);
@@ -264,7 +293,7 @@ export function mount(root, ctx) {
     out.push(warnings.length
       ? h('div', { class: 'alert alert--warn' }, h('ul', null, warnings.map((w) => h('li', null, w))))
       : h('p', { class: 'alert alert--ok' }, 'Tutto in regola.'));
-    out.push(h('p', { class: 'hint' }, fits ? 'Gli avvisi non bloccano il salvataggio.' : 'Il piano si può salvare, ma finché non entra in un turno non si può segnare pronto.'));
+    out.push(h('p', { class: 'hint' }, tab > 0 || fits ? 'Gli avvisi non bloccano il salvataggio.' : 'Il piano si può salvare, ma finché non entra in un turno non si può segnare pronto.'));
     paint(out);
     renderBar();
     if (!!r.tl !== hadTimeline || r.tl) renderList(); // aggiorna gli orari accanto alle tappe
@@ -273,7 +302,16 @@ export function mount(root, ctx) {
   function paint(nodes) { clear(constraintBox); constraintBox.append(...nodes); }
 
   // ---------- Salvataggio, "pronto" e passaggio di consegne ----------
-  const plain = () => stops.map((s) => ({ name: s.name, lat: s.lat, lng: s.lng, dur: s.dur, tag: s.tag, note: s.note, check: s.check }));
+  // Scrive il piano principale con il percorso di sempre: plans/{s}; se è pronto o già assegnato aggiorna anche riassunto e consegne
+  async function commitMain(list, m) {
+    await ctx.store.savePlan(ctx.code, ctx.seat, list);
+    if (list.length && (m.ready || m.scheduled)) {
+      const r = await measure(list);
+      await ctx.store.saveSummary(ctx.code, ctx.seat, r.summary);
+      return m.part === 'A' ? publishHandoff(r, list) : '';
+    }
+    return m.part === 'A' && !list.length ? publishEmptyHandoff() : '';
+  }
 
   async function save() {
     const m = mode();
@@ -282,13 +320,7 @@ export function mount(root, ctx) {
     notice.textContent = '';
     notice.className = 'alert';
     try {
-      await ctx.store.savePlan(ctx.code, ctx.seat, plain());
-      let extra = '';
-      if (stops.length && (m.ready || m.scheduled)) { // dopo la pianificazione le modifiche aggiornano il riassunto
-        const r = await measure();
-        await ctx.store.saveSummary(ctx.code, ctx.seat, r.summary);
-        if (m.part === 'A') extra = await publishHandoff(r);
-      } else if (m.part === 'A' && !stops.length) extra = await publishEmptyHandoff();
+      const extra = await commitMain(plain(), m);
       setDirty(false);
       notice.className = 'alert alert--ok';
       notice.textContent = `Piano salvato.${extra}`;
@@ -299,6 +331,115 @@ export function mount(root, ctx) {
       notice.textContent = `Non sono riuscito a salvare: ${e.message}`;
     }
     saveBtn.disabled = false;
+  }
+
+  // ---------- Alternative ----------
+  const note = (msg, cls = 'alert') => { notice.className = cls; notice.textContent = msg; };
+  const nextAltTitle = () => { let n = 1; while (alts.some((a) => a.title === defaultAltTitle(n))) n++; return defaultAltTitle(n); };
+
+  // Salva tutte le alternative (un solo documento). Il piano principale e il riassunto non si toccano.
+  async function writeAlts(items) {
+    if (!validAlts(items)) throw new Error(`Ogni alternativa ha un titolo di 1-${ALT_TITLE_MAX} caratteri e al massimo 12 tappe, e sono al massimo ${ALTS_MAX}.`);
+    await ctx.store.saveAlts(ctx.code, ctx.seat, items);
+  }
+
+  async function saveAlt() {
+    if (mode().closed) return;
+    saveBtn.disabled = true;
+    note('');
+    alts.forEach((a) => { a.title = a.title.trim() || nextAltTitle(); });
+    try {
+      await writeAlts(altsPlain());
+      setDirty(false);
+      note('Alternativa salvata. Il piano principale non è cambiato.', 'alert alert--ok');
+      toast('Alternativa salvata');
+      renderAltPanel(); renderTabs();
+    } catch (e) { note(`Non sono riuscito a salvare l'alternativa: ${e.message}`); }
+    saveBtn.disabled = false;
+  }
+
+  function addAlt() {
+    if (alts.length >= ALTS_MAX || mode().closed) return;
+    if (!altsOk) { note('Non riesco a leggere le tue alternative adesso: ricarica la pagina prima di aggiungerne.'); return; }
+    alts.push({ title: nextAltTitle(), stops: [] });
+    showTab(alts.length);
+    setDirty(true);
+    altBox.querySelector('input')?.focus();
+  }
+
+  async function deleteAlt() {
+    const alt = alts[tab - 1];
+    if (!alt || mode().closed) return;
+    if (!(await ask(`Eliminare l'alternativa "${alt.title}"? Le sue tappe sparirebbero.`, { ok: 'Elimina', danger: true }))) return;
+    const items = altsPlain().filter((_, i) => i !== tab - 1);
+    try {
+      await writeAlts(items);
+      alts.splice(tab - 1, 1);
+      setDirty(false); // salvate insieme anche le altre alternative
+      showTab(0);
+      toast('Alternativa eliminata', { icon: 'Trash2' });
+    } catch (e) { note(`Non sono riuscito a eliminarla: ${e.message}`); }
+  }
+
+  // Scambia l'alternativa con il piano principale: plans/{s} col percorso di sempre (riassunto e consegne si aggiornano), poi le alternative
+  async function makeMain() {
+    const m = mode();
+    const idx = tab - 1;
+    const alt = alts[idx];
+    if (!alt || m.closed) return;
+    if (!alt.stops.length) { note('Questa alternativa è ancora vuota: aggiungi qualche tappa prima di renderla principale.'); return; }
+    const r = swapWithMain(plainOf(mainStops), altsPlain(), idx);
+    if (!(await ask(`"${alt.title}" diventa il tuo piano principale${m.scheduled ? ': riassunto e passaggio di consegne si aggiornano' : ''}. Il piano principale di adesso va al suo posto tra le alternative.`, { ok: 'Rendi principale' }))) return;
+    note('');
+    try {
+      if (m.ready && !m.scheduled && !fitsAny(await measure(r.main))) { note('Questo piano non entra in nessun turno (4 ore, guida compresa): accorcialo prima di renderlo principale.'); return; }
+      const extra = await commitMain(r.main, m);
+      mainStops = r.main.map(fullStop);
+      dirtyMain = false; persist(draftKey, false);
+      alts = r.items.map((a) => ({ title: a.title, stops: a.stops.map(fullStop) }));
+      try { await writeAlts(r.items); } catch (e) { // il principale è già cambiato: le alternative restano in bozza, da salvare di nuovo
+        dirtyAlts = true; persist(altsDraftKey, true, altsPlain);
+        showTab(0);
+        note(`Il piano principale è cambiato, ma non sono riuscito a salvare le alternative: ${e.message} Le trovi nella scheda delle alternative: salvale di nuovo.`);
+        return;
+      }
+      dirtyAlts = false; persist(altsDraftKey, false);
+      showTab(0);
+      note(`Fatto: ora è il tuo piano principale.${extra}`, 'alert alert--ok');
+      toast('Piano principale cambiato', { icon: 'Repeat' });
+    } catch (e) { note(`Non sono riuscito a cambiare il piano principale: ${e.message}`); }
+  }
+
+  function renderTabs() {
+    const m = mode();
+    clear(tabsBox);
+    const btn = (n, label) => h('button', { class: 'plan-tab', type: 'button', role: 'tab', 'aria-selected': String(tab === n), tabindex: tab === n ? 0 : -1, onclick: () => showTab(n) }, label);
+    tabsBox.append(btn(0, 'Piano principale'), ...alts.map((a, i) => btn(i + 1, a.title || defaultAltTitle(i + 1))));
+    if (alts.length < ALTS_MAX && !m.closed && altsOk) tabsBox.append(h('button', { class: 'plan-tab plan-tab--add', type: 'button', onclick: addAlt }, icon('Plus', { size: 16 }), 'Aggiungi alternativa'));
+    tabsBox.querySelector('[aria-selected="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); // su telefono la scheda scelta resta in vista
+  }
+
+  function renderAltPanel() {
+    const m = mode();
+    clear(altBox);
+    altBox.hidden = tab === 0;
+    if (tab === 0) return;
+    const alt = alts[tab - 1];
+    altBox.append(
+      h('p', { class: 'hint' }, 'Un piano di riserva per pioggia, chiusure, traffico o stanchezza. Non conta per i turni: il principale resta quello di prima, finché non scegli di cambiarlo.'),
+      h('label', { for: 'alt-title', class: 'label' }, 'Titolo (es. "Se piove")'),
+      h('input', { id: 'alt-title', type: 'text', maxlength: ALT_TITLE_MAX, value: alt.title, disabled: m.closed, oninput: (e) => { alt.title = e.target.value; setDirty(true); renderTabs(); } }),
+      h('div', { class: 'row alt-actions' },
+        h('button', { class: 'btn btn--secondary btn--sm', type: 'button', disabled: m.closed || !alt.stops.length, onclick: makeMain }, icon('Repeat', { size: 16 }), 'Rendi principale'),
+        h('button', { class: 'btn btn--ghost btn--sm is-danger', type: 'button', disabled: m.closed, onclick: deleteAlt }, icon('Trash2', { size: 16 }), 'Elimina alternativa')));
+  }
+
+  function showTab(n) {
+    tab = n;
+    stops = n === 0 ? mainStops : alts[n - 1].stops;
+    focusStop = null;
+    timeline = null;
+    renderTabs(); renderAltPanel(); renderSearch(); renderList(); renderBar(); evaluate();
   }
 
   async function markReady() {
@@ -332,8 +473,8 @@ export function mount(root, ctx) {
     return ' Chi guida dopo di te vede che non c\'è ancora un piano.';
   }
 
-  async function publishHandoff(r) {
-    const last = stops.at(-1);
+  async function publishHandoff(r, list = stops) {
+    const last = list.at(-1);
     const [d, label] = await Promise.all([drive(CONFIG.center, last), geo.reverseLabel(last.lat, last.lng)]);
     const out = roundHandoff({ lat: last.lat, lng: last.lng, km: d.km, min: d.min, endMin: r.tl.end });
     await ctx.store.saveHandoff(ctx.code, mode().day, { ...out, label: label.slice(0, 40) });
@@ -341,19 +482,41 @@ export function mount(root, ctx) {
   }
 
   // ---------- Proposte dall'AI ----------
-  function takeProposal() {
-    let raw;
-    try { raw = sessionStorage.getItem(PROPOSAL_KEY); sessionStorage.removeItem(PROPOSAL_KEY); } catch { return false; }
-    if (!raw) return false;
-    let list = [];
-    try { list = JSON.parse(raw); } catch { return false; }
+  // Tappe proposte: quelle fuori fetta si scartano. `into` è la lista di destinazione.
+  function takeStops(list, into) {
     let dropped = 0;
     for (const p of list) {
       const check = Number.isFinite(p.lat) && Number.isFinite(p.lng) ? classify(p, zone) : { ok: false };
       if (!check.ok) { dropped++; continue; }
       const dur = DURATIONS.reduce((a, b) => (Math.abs(b - Number(p.dur)) < Math.abs(a - Number(p.dur)) ? b : a), 60);
-      stops.push({ name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), dur, tag: TAGS.includes(p.tag) ? p.tag : '', note: p.note || '', check: check.level });
+      into.push({ name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), dur, tag: TAGS.includes(p.tag) ? p.tag : '', note: p.note || '', check: check.level });
     }
+    return dropped;
+  }
+  const readOnce = (key) => { try { const raw = sessionStorage.getItem(key); sessionStorage.removeItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; } };
+
+  function takeProposal() {
+    const altP = readOnce(ALT_PROPOSAL_KEY);
+    if (altP && Array.isArray(altP.stops)) {
+      if (!altsOk) {
+        note('Non riesco a leggere le tue alternative adesso: ricarica la pagina e riprova dalla chat.', 'alert alert--info');
+        return false;
+      }
+      if (alts.length >= ALTS_MAX || mode().closed) {
+        note(mode().closed ? 'Il turno è finito: non si possono più salvare alternative.' : `Hai già ${ALTS_MAX} alternative: eliminane una per salvare questa proposta.`, 'alert alert--info');
+        return false;
+      }
+      const fresh = [];
+      const dropped = takeStops(altP.stops, fresh);
+      alts.push({ title: String(altP.title || nextAltTitle()).slice(0, ALT_TITLE_MAX), stops: fresh.slice(0, 12) });
+      tab = alts.length; stops = alts[tab - 1].stops;
+      setDirty(true);
+      note(`Proposta dell'AI inserita come alternativa, con ${fresh.length} tappe${dropped ? ` (${dropped} scartate perché fuori fetta)` : ''}. Controllala e salva.`, 'alert alert--info');
+      return true;
+    }
+    const list = readOnce(PROPOSAL_KEY);
+    if (!Array.isArray(list)) return false;
+    const dropped = takeStops(list, stops);
     setDirty(true);
     notice.textContent = `Inserite ${list.length - dropped} tappe proposte dall'AI${dropped ? `, ${dropped} scartate perché fuori fetta` : ''}. Controllale e salva.`;
     notice.className = 'alert alert--info';
@@ -367,7 +530,7 @@ export function mount(root, ctx) {
         h('div', { class: 'row' }, zoneTag(zone), subtitle),
         title,
         h('p', { class: 'secret-note' }, 'Solo tu vedi queste tappe, fino alla rivelazione.')),
-      listBox, searchBox),
+      tabsBox, altBox, listBox, searchBox),
     h('div', { class: 'split-aside' }, h('div', { class: 'map-card', 'data-zone': zone }, mapBox), constraintBox, notice, saveBar));
   // Il pranzo vincitore (se visibile) è il punto di partenza del turno B
   function syncLunch() {
@@ -392,15 +555,17 @@ export function mount(root, ctx) {
   paint([h('h2', null, 'Durata e vincoli'), h('p', { class: 'hint' }, 'Carico il tuo piano...')]);
   listBox.prepend(h('span', { class: 'skeleton skeleton--card' }));
 
-  ctx.store.getPlan(ctx.code, ctx.seat, ctx.seat).then((r) => {
-    if (r.plan?.stops) stops = r.plan.stops.map((s) => ({ dur: 60, tag: '', ...s }));
+  Promise.all([ctx.store.getPlan(ctx.code, ctx.seat, ctx.seat), ctx.store.loadAlts(ctx.code, ctx.seat).catch(() => { altsOk = false; return []; })]).then(([r, saved]) => {
+    if (r.plan?.stops) { mainStops = r.plan.stops.map(fullStop); stops = mainStops; }
+    alts = (Array.isArray(saved) ? saved : []).map((a) => ({ title: String(a.title || ''), stops: (a.stops || []).map(fullStop) }));
     restoreDraft();
     const proposed = takeProposal();
+    renderTabs(); renderAltPanel(); renderSearch();
     renderList();
     renderBar();
     evaluate();
     if (proposed) title.focus();
-    setDirty(dirty);
+    setDirty(isDirty());
   }).catch((e) => { notice.className = 'alert'; notice.textContent = `Non riesco a leggere il tuo piano: ${e.message}`; });
 
   return {
@@ -411,7 +576,7 @@ export function mount(root, ctx) {
       modeKey = k;
       timeline = null;
       syncLunch();
-      renderSearch(); renderList(); renderBar(); evaluate();
+      renderTabs(); renderAltPanel(); renderSearch(); renderList(); renderBar(); evaluate();
     },
     destroy() { clearTimeout(evalTimer); evalSeq++; watcher?.destroy(); map?.remove(); },
   };

@@ -144,6 +144,17 @@ service cloud.firestore {
       && request.resource.data.stops.size() <= 12
       && (!exists(/databases/$(db)/documents/trips/$(t)/slot/$(s)) || request.time < trip().shifts[slot(s).shift].end);
     allow list, delete: if false; }
+  // alts/{s}: fino a 3 itinerari alternativi (items: [{title, stops}]) al piano principale. Stesse regole di lettura e di chiusura
+  // temporale di plans/{s}. Non toccano summary: il piano principale resta l'unico usato per "pronto", turni e passaggio di consegne.
+  // Le singole voci (titolo 1-40 caratteri, stops come in plans) le controlla il client; qui conta che sia una lista di al massimo 3.
+  match /alts/{s} {
+    allow get: if owns(s) || (member() && revealed(s));
+    allow create, update: if owns(s) && drawn() && request.resource.data.keys().hasOnly(['items','updatedAt'])
+      && request.resource.data.keys().hasAll(['items','updatedAt'])
+      && request.resource.data.items is list && request.resource.data.items.size() <= 3
+      && request.resource.data.updatedAt == request.time
+      && (!exists(/databases/$(db)/documents/trips/$(t)/slot/$(s)) || request.time < trip().shifts[slot(s).shift].end);
+    allow list, delete: if false; }
   // Il passaggio di consegne lo legge solo chi ha il turno B del giorno. Lo crea il batch di pianificazione, poi lo aggiorna chi ha il turno A.
   match /handoffs/{day} {
     allow read: if member() && slot(me()).shift == day + 'B';

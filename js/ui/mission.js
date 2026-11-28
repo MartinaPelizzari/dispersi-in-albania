@@ -1,6 +1,6 @@
 // "La mia missione": fetta, turno (quando l'app lo ha deciso), vincoli, passaggio di consegne ricevuto, mappa.
 import { CONFIG } from '../config.js';
-import { SEATS, shiftDay, shiftPart, mealOfShift, fmtHM, A_START, A_END, B_START, B_END } from '../logic.js';
+import { SEATS, ALTS_MAX, shiftDay, shiftPart, mealOfShift, fmtHM, A_START, A_END, B_START, B_END } from '../logic.js';
 import { ZONES } from '../zone.js';
 import { h, clear, SHIFT_NAMES, SHIFT_WHEN, hours, fmtDay, icon } from './dom.js';
 import { zoneMap } from './map.js';
@@ -10,6 +10,19 @@ export function mount(root, ctx) {
   root.append(view);
   let map;
   let lastKey = '';
+  // Riga sulle alternative: un nodo solo, aggiornato dall'ascolto del documento alts/{seat} (non dipende dal resto della pagina)
+  const altText = h('span', null, 'Leggo le tue alternative...');
+  const altLine = h('section', { class: 'card stack alt-line' },
+    h('div', { class: 'card-head' }, h('span', { class: 'card-icon card-icon--brand' }, icon('Repeat')), h('h2', null, 'Alternative al piano')),
+    h('p', null, altText),
+    h('div', null, h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: () => ctx.go('/tappe') }, icon('Route', { size: 16 }), 'Gestisci le alternative')));
+  const stopAlts = ctx.store.watchAlts(ctx.code, ctx.seat, (r) => {
+    if (r.error) { altText.textContent = 'Non riesco a leggere le tue alternative adesso.'; return; }
+    const n = r.items.length;
+    altText.textContent = n
+      ? `Hai ${n} ${n === 1 ? 'alternativa' : 'alternative'} al piano principale: se piove, se c'è traffico o se siete stanchi puoi cambiare. Il piano principale resta quello che conta per i turni.`
+      : `Nessuna alternativa per ora: per pioggia, chiusure, traffico o stanchezza puoi tenerne fino a ${ALTS_MAX} accanto al piano principale.`;
+  });
 
   function render() {
     const st = ctx.state;
@@ -106,11 +119,11 @@ export function mount(root, ctx) {
       h('ul', { class: 'map-legend' }, sw('', `Fetta ${z.name}`), sw('swatch--urban', 'Tirana, fascia urbana'), handoff ? sw('swatch--area', 'Area dell\'auto') : null));
     const rulesCard = h('section', { class: 'card stack', 'data-zone': mine.zone }, h('h2', null, 'Vincoli'), h('ul', { class: 'rules' }, rules.map((r) => h('li', null, r))));
     view.append(h('div', { class: 'split' },
-      h('div', { class: 'stack' }, missionCard, mealTodo, turnCard, actions, handoffCard, rulesCard),
+      h('div', { class: 'stack' }, missionCard, mealTodo, turnCard, actions, altLine, handoffCard, rulesCard),
       h('div', { class: 'split-aside' }, mapCard)));
     map = zoneMap(view.querySelector('#mapbox'), mine.zone, { handoff });
   }
 
   render();
-  return { update: render, destroy() { map?.remove(); } };
+  return { update: render, destroy() { map?.remove(); stopAlts(); } };
 }

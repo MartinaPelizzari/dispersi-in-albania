@@ -13,6 +13,7 @@ export function mount(root, ctx) {
   root.append(view);
   const info = {}; // seat -> { assign, plan: { plan } | { secret: true }, at } | { secret: true, at }
   const fetching = new Set();
+  const openAlts = new Set(); // elenchi di alternative aperti: restano aperti quando la pagina si ridisegna
   let map;
   let mapKey = '';
   let timer;
@@ -30,7 +31,11 @@ export function mount(root, ctx) {
       const sl = s === ctx.seat ? { slot: ctx.state.slot } : await ctx.store.getSlot(ctx.code, s, ctx.seat);
       const a = sl.secret ? sl : (s === ctx.seat ? { assign: ctx.state.mine } : await ctx.store.getAssign(ctx.code, s, ctx.seat));
       if (a.secret) info[s] = { secret: true, at };
-      else info[s] = { assign: a.assign, slot: sl.slot || null, plan: await ctx.store.getPlan(ctx.code, s, ctx.seat), at };
+      else {
+        const plan = await ctx.store.getPlan(ctx.code, s, ctx.seat);
+        const alts = await ctx.store.getAlts(ctx.code, s, ctx.seat).catch(() => ({ secret: true })); // stesse regole del piano
+        info[s] = { assign: a.assign, slot: sl.slot || null, plan, alts, at };
+      }
     } catch { info[s] = { secret: true, at }; }
     fetching.delete(s);
     render();
@@ -71,6 +76,12 @@ export function mount(root, ctx) {
         continue;
       }
       head.append(zoneTag(a.zone));
+      const altItems = !p || p.secret ? [] : x.alts?.alts || [];
+      const altList = !altItems.length ? null : h('details', { class: 'disclosure alt-more', open: openAlts.has(s), ontoggle: (e) => { if (e.target.open) openAlts.add(s); else openAlts.delete(s); } },
+        h('summary', null, `${altItems.length} ${altItems.length === 1 ? 'alternativa' : 'alternative'} al piano`),
+        h('ul', { class: 'alt-rows' }, altItems.map((alt) => h('li', null,
+          h('strong', null, alt.title),
+          h('span', { class: 'hint' }, alt.stops.length ? alt.stops.map((y) => y.name).join(' → ') : 'Nessuna tappa')))));
       cards.push(h('section', { class: 'person-card is-open', 'data-zone': a.zone },
         head,
         h('p', { class: 'eyebrow' }, sl ? `${SHIFT_NAMES[sl.shift]}, ${hours(sh)}` : 'Turno da decidere'),
@@ -80,7 +91,8 @@ export function mount(root, ctx) {
           : h('ol', { class: 'timeline' }, stops.map((y, n) => h('li', { class: 'tl-item' },
               h('span', { class: 'tl-time' }, y.dur ? `${y.dur}'` : ''),
               h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
-              h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.tag ? h('p', { class: 'tl-clock' }, TAG_LABELS[y.tag] || '') : null, y.note ? h('p', { class: 'tl-note' }, y.note) : null))))));
+              h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.tag ? h('p', { class: 'tl-clock' }, TAG_LABELS[y.tag] || '') : null, y.note ? h('p', { class: 'tl-note' }, y.note) : null)))),
+        altList));
     }
     // Vista d'insieme per giorno: mattina, pranzo vincitore, pomeriggio, cena vincitrice
     const mealLine = (id) => {

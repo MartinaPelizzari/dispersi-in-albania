@@ -1,7 +1,7 @@
 // Prompt di sistema per l'assistente. Tutto il contesto di gioco passa da qui.
 import { CONFIG } from './config.js';
 import { ZONES } from './zone.js';
-import { fmtHM, tiranaMinutes } from './logic.js';
+import { fmtHM, tiranaMinutes, describeAlts } from './logic.js';
 
 const BOUNDS = {
   N: 'tra il rilevamento 315° e 45° da Tirana (da nord-ovest a nord-est)',
@@ -43,7 +43,10 @@ export function describeContext(ctx) {
       : `Il turno B parte alle ${bStart} e deve finire entro le ${bEnd}; poi cena si decidono insieme. ${noMeals} Durata ideale 3-3,5 ore, viaggi compresi (guida dalla partenza e tra le tappe, più le soste), al massimo 4 ore. ${light}`;
   }
   const meal = ctx.meal ? `A questa persona tocca proporre ${ctx.meal.kind === 'pranzo' ? 'il pranzo' : 'la cena'} del ${DAYS[ctx.meal.day]} (2 o 3 posti, nella scheda Pasti): se non l'ha ancora fatto, ricordaglielo e suggerisci di chiederti 3 proposte.${ctx.lastStop ? ` La sua ultima tappa è ${ctx.lastStop.name}.` : ''} Non rivelare né ipotizzare chi propone gli altri pasti.` : '';
-  return { z, part, known, when, hours, start, constraints, meal };
+  // Alternative al piano principale: solo titoli e numero di tappe. Per i turni conta solo il piano principale.
+  const altsList = describeAlts(ctx.alts);
+  const alts = `Oltre al piano principale la persona può tenere fino a 3 itinerari alternativi (per pioggia, chiusure, traffico o stanchezza). Il piano principale è l'unico che conta per "pronto", per l'assegnazione dei turni e per il passaggio di consegne; le alternative sono riserve, rivelate agli altri solo dopo il turno come il piano. ${altsList ? `Alternative già salvate: ${altsList}.` : 'Per ora non ne ha salvate.'} Se ti chiede un piano B o una versione più corta, proponi tappe diverse o più brevi e ricordale che può salvarle come alternativa dalla proposta di piano.`;
+  return { z, part, known, when, hours, start, constraints, meal, alts };
 }
 
 export function systemPrompt(ctx) {
@@ -59,13 +62,20 @@ Chi ti scrive si chiama ${ctx.name || 'un viaggiatore'}. Gli è toccata la fetta
 FETTA ${d.z.name.toUpperCase()}: il settore è ${BOUNDS[ctx.zone]}, con raggio massimo ${CONFIG.radiusKm} km dal centro di Tirana. La fascia entro ${CONFIG.urbanKm} km dal centro è neutra e va bene per tutti.${ovest}
 PARTENZA: ${d.start}.
 VINCOLI: ${d.constraints}${stops}${d.meal ? `\nPASTO: ${d.meal}` : ''}
+ALTERNATIVE: ${d.alts}
 REGOLE: proponi solo luoghi reali che stanno dentro la fetta ${d.z.name} (o nella fascia urbana). Non inventare luoghi, locali o orari di apertura: se non sei sicuro, dillo. Indica sempre tempi di guida realistici per le strade albanesi (strade lente e montagne comprese). Non svelare né chiedere piani degli altri giocatori: ognuno tiene il suo segreto.`;
 }
 
 export function planPrompt(ctx) {
   const d = describeContext(ctx);
   const target = d.known ? `per il turno ${d.part} (${d.hours}) nella fetta ${d.z.name}` : `di 3-3,5 ore viaggi compresi nella fetta ${d.z.name}, valido sia di mattina sia di pomeriggio (il turno non è ancora deciso)`;
-  return `Genera un piano ${target}.
+  const main = ctx.stops?.length ? ` Il piano principale attuale ha queste tappe: ${ctx.stops.map((x) => `${x.name} (${x.dur} min)`).join('; ')}.` : '';
+  const variant = ctx.variant === 'rain'
+    ? `\nÈ un piano B per il maltempo (pioggia, vento, freddo): preferisci soste al coperto o brevi (musei, castelli con sale visitabili, mercati coperti, caffè storici, terme), poche soste all'aperto, e lascia vuota l'etichetta "luce" salvo dove serve davvero.${main}`
+    : ctx.variant === 'short'
+      ? `\nÈ un'alternativa più corta del piano principale, per quando si è stanchi o c'è traffico: 2 o 3 tappe vicine tra loro e a Tirana, durata complessiva intorno alle 2-2,5 ore viaggi compresi.${main}`
+      : '';
+  return `Genera un piano ${target}.${variant}
 Partenza: ${d.start}. ${d.constraints}
 Da 2 a 4 tappe, in ordine di visita, con durata della sosta in minuti (da 15 a 180), nome del luogo reale e coordinate (lat, lng) precise, dentro la fetta ${d.z.name}. Niente pasti nel piano. Usa l'etichetta "luce" per le soste che richiedono la luce del giorno, "sera" per quelle migliori di sera, altrimenti lasciala vuota. Niente orari: li calcola l'app.
 Rispondi solo con JSON: {"summary": string, "stops": [{"name": string, "lat": number, "lng": number, "dur": number, "tag": "" | "luce" | "sera", "note": string}]}.`;
