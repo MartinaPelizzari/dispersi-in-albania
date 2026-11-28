@@ -14,11 +14,19 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Dispersi">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Inter:wght@400..700&family=JetBrains+Mono:wght@500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600..800&family=Inter:wght@400..700&display=swap">
   <link rel="stylesheet" href="css/style.css">
+  <style>
+    /* Schermata di avvio: resta finché l'app non monta (js/app.js svuota <main>) */
+    #splash { display: grid; place-content: center; justify-items: center; gap: 14px; min-height: 70dvh; color: #4B5060; font: 500 .9375rem/1.4 "Inter", system-ui, -apple-system, sans-serif; }
+    #splash .eagle { width: 72px; height: 72px; fill: #C8102E; stroke: #C8102E; stroke-width: 0; animation: splash-pulse 1.4s ease-in-out infinite; }
+    #splash .eagle path[fill="none"] { fill: none; stroke-width: 5.5; }
+    @keyframes splash-pulse { 50% { opacity: .45; } }
+    @media (prefers-reduced-motion: reduce) { #splash .eagle { animation: none; } }
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #splash { color: #A9B0BC; } :root:not([data-theme="light"]) #splash .eagle { fill: #FF6B78; stroke: #FF6B78; } }
+  </style>
   <script type="importmap">
   {
     "imports": {
@@ -30,13 +38,46 @@
     }
   }
   </script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="modulepreload" href="js/app.js">
+  <link rel="modulepreload" href="js/config.js">
+  <link rel="modulepreload" href="js/store.js">
+  <link rel="modulepreload" href="js/clock.js">
+  <link rel="modulepreload" href="js/logic.js">
+  <link rel="modulepreload" href="js/zone.js">
+  <link rel="modulepreload" href="js/geo.js">
+  <link rel="modulepreload" href="js/schedule.js">
+  <link rel="modulepreload" href="js/places.js">
+  <link rel="modulepreload" href="js/icons.js">
+  <link rel="modulepreload" href="js/ai.js">
+  <link rel="modulepreload" href="js/ui/dom.js">
+  <link rel="modulepreload" href="js/ui/join.js">
+  <link rel="modulepreload" href="js/ui/lobby.js">
+  <link rel="modulepreload" href="js/ui/mission.js">
+  <link rel="modulepreload" href="js/ui/editor.js">
+  <link rel="modulepreload" href="js/ui/meals.js">
+  <link rel="modulepreload" href="js/ui/chat.js">
+  <link rel="modulepreload" href="js/ui/reveal.js">
+  <link rel="modulepreload" href="js/ui/map.js">
+  <link rel="modulepreload" href="js/ui/place-search.js">
+  <link rel="modulepreload" href="js/ui/meal-watch.js">
+  <script>
+    // Fuori dalla demo i moduli di Firebase si scaricano in parallelo agli altri
+    if (!new URLSearchParams(location.search).has('demo')) {
+      for (const [h, rel] of [['js/store-firebase.js', 'modulepreload'], ['js/firebase-app.js', 'modulepreload'], ['https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js', 'modulepreload'], ['https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js', 'modulepreload'], ['https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js', 'modulepreload']]) {
+        const l = document.createElement('link'); l.rel = rel; l.href = h; document.head.append(l);
+      }
+    }
+  </script>
 </head>
 <body>
   <a class="skip" href="#main">Vai al contenuto</a>
   <header id="top" class="appbar"></header>
-  <main id="main" tabindex="-1"></main>
+  <main id="main" tabindex="-1">
+    <div id="splash" role="status">
+      <svg class="eagle" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path d="M3 27C12 40 22 43 32 39 42 43 52 40 61 27 53 32 45 32 39 28L32 34 25 28C19 32 11 32 3 27Z"/><path d="M30 34 21 18M34 34 43 18" fill="none" stroke-width="5.5" stroke-linecap="round"/><circle cx="20" cy="14" r="6"/><circle cx="44" cy="14" r="6"/><path d="M16 10 6 15 16 19ZM48 10 58 15 48 19Z"/><path d="M32 37 39 57 32 52 25 57Z"/></svg>
+      <span>Carico...</span>
+    </div>
+  </main>
   <nav id="tabs" aria-label="Sezioni" hidden></nav>
   <div class="toast-region" role="status" aria-live="polite"></div>
   <noscript><p class="card">Serve JavaScript per usare l'app.</p></noscript>

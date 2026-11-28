@@ -1,6 +1,7 @@
 // Piccoli aiuti per costruire il DOM senza innerHTML (i nomi inseriti dagli utenti restano testo).
 import { fmtHM, tiranaMinutes } from '../logic.js';
 import { ZONES } from '../zone.js';
+import { ICONS } from '../icons.js';
 
 export function h(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -40,17 +41,13 @@ export function fmtDayTime(d) {
   return new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
 }
 
-// Icone Lucide come nodi SVG. Se il CDN non risponde l'interfaccia resta usabile, solo senza icone.
+// Icone Lucide (solo quelle usate, in js/icons.js) come nodi SVG.
 export function icon(name, { size = 20, label } = {}) {
-  const node = window.lucide?.icons?.[name];
-  if (!node) return null;
-  const svg = window.lucide.createElement(node);
-  svg.setAttribute('width', size); svg.setAttribute('height', size);
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('focusable', 'false');
-  if (label) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label); }
-  else svg.setAttribute('aria-hidden', 'true');
-  return svg;
+  const inner = ICONS[name];
+  if (!inner) return null;
+  const t = document.createElement('template');
+  t.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon" focusable="false" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${inner}</svg>`;
+  return t.content.firstChild;
 }
 
 // Logo "Aquila in volo" (docs/loghi/logo-3.svg): colori dalle classi CSS .eagle

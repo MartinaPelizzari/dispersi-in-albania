@@ -1,8 +1,35 @@
-// Mappe Leaflet (L arriva da cdnjs come script classico). Colori e forme: classi CSS (vedi css/style.css, sezione mappa).
+// Mappe Leaflet: la libreria (script e CSS da cdnjs) si carica solo alla prima mappa. zoneMap e routesMap
+// restituiscono subito un oggetto con remove() e invalidateSize(); la mappa compare appena Leaflet è pronto. Colori e forme: classi CSS (vedi css/style.css, sezione mappa).
 import { CONFIG } from '../config.js';
 import { sectorPolygon } from '../zone.js';
 import { cellCenter } from '../logic.js';
 import { icon } from './dom.js';
+
+const LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet';
+let L; // window.L dopo il caricamento
+let loading;
+function loadLeaflet() {
+  if (globalThis.L) return Promise.resolve(globalThis.L);
+  loading ||= new Promise((resolve, reject) => {
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${LEAFLET}.min.css` }));
+    const sc = Object.assign(document.createElement('script'), { src: `${LEAFLET}.min.js`, onload: () => resolve(globalThis.L), onerror: () => { loading = null; reject(new Error('Leaflet non raggiunto')); } });
+    document.head.append(sc);
+  });
+  return loading;
+}
+// Rimanda il disegno finché Leaflet non c'è; remove() prima del caricamento annulla tutto.
+function lazyMap(container, draw) {
+  let map = null; let dead = false;
+  container.classList.add('map--loading');
+  loadLeaflet().then((lib) => {
+    if (dead) return;
+    L = lib; map = draw(); container.classList.remove('map--loading');
+  }).catch(() => { container.textContent = 'Mappa non disponibile senza connessione.'; });
+  return {
+    remove() { dead = true; map?.remove(); map = null; },
+    invalidateSize(o) { map?.invalidateSize(o); },
+  };
+}
 
 function base(container) {
   const map = L.map(container, { scrollWheelZoom: false, attributionControl: true });
@@ -41,7 +68,8 @@ function home(map) {
 }
 
 // Mappa della fetta: settore, fascia urbana, eventuale area dell'auto e tappe
-export function zoneMap(container, zone, { handoff, stops = [] } = {}) {
+export const zoneMap = (container, zone, opts) => lazyMap(container, () => drawZone(container, zone, opts));
+function drawZone(container, zone, { handoff, stops = [] } = {}) {
   container.dataset.zone = zone;
   const map = base(container);
   const poly = L.polygon(sectorPolygon(zone), { className: `zone-sector z-${zone}` }).addTo(map);
@@ -60,7 +88,8 @@ export function zoneMap(container, zone, { handoff, stops = [] } = {}) {
 }
 
 // Mappa degli itinerari: items = [{ label, zone, stops }]; il colore è quello della fetta
-export function routesMap(container, items) {
+export const routesMap = (container, items) => lazyMap(container, () => drawRoutes(container, items));
+function drawRoutes(container, items) {
   const map = base(container);
   const pts = [[CONFIG.center.lat, CONFIG.center.lng]];
   for (const it of items) {
