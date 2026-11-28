@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { A_START, A_END, B_START, B_END, drawAssignments, canReadAssign, canReadPlan, canReadSlot, canReadSummary, canReadHandoff, validAssignments, validSlots, scheduleShifts, scheduleCost, planTimeline, planSummary, durationWarnings, cellOf, cellPoint, roundHandoff, checkConstraints, windowWarnings, pinHash, SEATS, shiftDay, LIMIT_A, LIMIT_B, EVENING_FROM, TAGS, MEAL_IDS, mealAuthorShift, mealOpenShift, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, tallyMeal, mealDistanceWarning, estDrive } from '../js/logic.js';
+import { A_START, A_END, B_START, B_END, drawAssignments, canReadAssign, canReadPlan, canReadSlot, canReadSummary, canReadHandoff, validAssignments, validSlots, scheduleShifts, scheduleCost, planTimeline, planSummary, durationWarnings, cellOf, cellPoint, roundHandoff, checkConstraints, windowWarnings, pinHash, SEATS, shiftDay, LIMIT_A, LIMIT_B, EVENING_FROM, TAGS, MEAL_IDS, mealAuthorShift, mealOpenShift, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, tallyMeal, mealDistanceWarning, estDrive, canAccessChat, validChat } from '../js/logic.js';
+import { demoKeysToClear, prefixOf } from '../js/keys.js';
 import { CONFIG } from '../js/config.js';
 
 test('estrazione: solo le fette, una permutazione di 4 fette sui 4 posti', () => {
@@ -321,4 +322,29 @@ test('mealOfShift: pranzo per la mattina, cena per il pomeriggio, id invariati',
   assert.deepEqual(mealOfShift('satA'), { id: 'sat-pranzo', kind: 'pranzo', day: 'sat', label: 'il pranzo di sabato' });
   assert.equal(mealOfShift('sunB').id, 'sun-cena');
   assert.equal(mealOfShift('sunB').label, 'la cena di domenica');
+});
+
+test('azzeramento della demo: tocca solo le chiavi dispersi-demo:, mai quelle della modalità reale', () => {
+  const real = ['dispersi:session', 'dispersi:chat:dispersi-2026:s1', 'dispersi:seen-draw:dispersi-2026:s1', 'dispersi:geo:Kruje', 'dispersi:draft:plan:dispersi-2026:s1', 'firebase:authUser:x'];
+  const demo = ['dispersi-demo:session', 'dispersi-demo:chat:dispersi-2026:s1', 'dispersi-demo:dispersi-2026', 'dispersi-demo:seen-draw:dispersi-2026:s1'];
+  const out = demoKeysToClear([...real, ...demo, 'dispersi-demo:version']);
+  assert.deepEqual(out.sort(), demo.sort());
+  assert.ok(real.every((k) => !out.includes(k)));
+  assert.equal(prefixOf(false), 'dispersi:'); // in modalità reale i nomi restano quelli di prima
+  assert.equal(prefixOf(true), 'dispersi-demo:');
+});
+
+test('il viaggio resta dispersi-2026 (cambiarlo scollegherebbe tutti i dati)', () => {
+  assert.equal(CONFIG.tripId, 'dispersi-2026');
+});
+
+test('chat: solo il titolare, al massimo 60 voci valide', () => {
+  assert.ok(canAccessChat({ viewer: 's1', owner: 's1' }));
+  assert.ok(!canAccessChat({ viewer: 's2', owner: 's1' }));
+  assert.ok(!canAccessChat({ viewer: null, owner: 's1' }));
+  const m = (n) => Array.from({ length: n }, (_, i) => ({ role: i % 2 ? 'model' : 'user', text: 'x' }));
+  assert.ok(validChat(m(60)));
+  assert.ok(!validChat(m(61)));
+  assert.ok(!validChat([{ role: 'ai', text: 'x' }]));
+  assert.ok(!validChat([{ role: 'user', text: 'x'.repeat(4001) }]));
 });

@@ -2,6 +2,7 @@
 // (serve luce, meglio di sera). Niente pasti nel piano: pranzo e cena si decidono insieme (scheda Pasti). Il turno lo assegna l'app quando i 4 piani sono pronti; da quel momento il piano
 // mostra gli orari calcolati. "Il mio piano è pronto" pubblica un riassunto approssimato (aree e durate, mai le tappe).
 import { CONFIG } from '../config.js';
+import { localKey } from '../keys.js';
 import { now } from '../clock.js';
 import {
   shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, planTimeline, planSummary, durationWarnings, fmtDur,
@@ -15,7 +16,7 @@ import { zoneMap } from './map.js';
 import { placeSearch, resultRow } from './place-search.js';
 import { mealWatcher, mealWinner } from './meal-watch.js';
 
-export const PROPOSAL_KEY = 'dispersi:proposal';
+export const PROPOSAL_KEY = localKey('proposal');
 
 export function mount(root, ctx) {
   const zone = ctx.state.mine.zone;
@@ -63,7 +64,26 @@ export function mount(root, ctx) {
   const mapBox = h('div', { class: 'map map--sm', role: 'img', 'aria-label': 'Mappa delle tue tappe' });
   const title = h('h1', { tabindex: '-1' }, 'Le tue tappe');
   const subtitle = h('span', { class: 'eyebrow' });
-  const setDirty = (d) => { dirty = d; saveBar.dataset.dirty = String(d); };
+  // Bozza locale: le modifiche non salvate sopravvivono a chiusura o ricarica (anche per un aggiornamento dell'app).
+  // Resta sul telefono e non tocca plans/{s}: così non cambia lo stato "pronto" né il riassunto condiviso.
+  const draftKey = localKey(`draft:plan:${ctx.code}:${ctx.seat}`);
+  const setDirty = (d) => {
+    dirty = d; saveBar.dataset.dirty = String(d);
+    try { if (d) localStorage.setItem(draftKey, JSON.stringify(plain())); else localStorage.removeItem(draftKey); } catch { /* niente */ }
+  };
+  function restoreDraft() {
+    let raw = null;
+    try { raw = localStorage.getItem(draftKey); } catch { return false; }
+    if (!raw) return false;
+    let list = null;
+    try { list = JSON.parse(raw); } catch { /* bozza illeggibile */ }
+    if (!Array.isArray(list) || mode().locked || raw === JSON.stringify(plain())) { try { localStorage.removeItem(draftKey); } catch { /* niente */ } return false; }
+    stops = list.map((s) => ({ dur: 60, tag: '', note: '', ...s }));
+    setDirty(true);
+    notice.textContent = 'Ho ripristinato le modifiche che non avevi ancora salvato. Controllale e salva.';
+    notice.className = 'alert alert--info';
+    return true;
+  }
   const changed = () => { setDirty(true); renderList(); scheduleEval(); };
 
   function addStop(p, check) {
@@ -95,7 +115,7 @@ export function mount(root, ctx) {
         h('p', null, 'Alternative nella tua fetta:'),
         h('div', { class: 'chips' }, alts.map((p) => h('button', { class: 'chip', type: 'button', onclick: () => { addStop(p, { level: 'dentro' }); clear(box); } }, p.name))),
         h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: () => {
-          try { sessionStorage.setItem('dispersi:chatdraft', `Cerco un'alternativa a "${r.name}" nella mia fetta (${z.name}). Cosa mi consigli?`); } catch { /* niente */ }
+          try { sessionStorage.setItem(localKey('chatdraft'), `Cerco un'alternativa a "${r.name}" nella mia fetta (${z.name}). Cosa mi consigli?`); } catch { /* niente */ }
           ctx.go('/chat');
         } }, icon('Sparkles', { size: 16 }), 'Chiedi all\'AI'))));
     }
@@ -374,6 +394,7 @@ export function mount(root, ctx) {
 
   ctx.store.getPlan(ctx.code, ctx.seat, ctx.seat).then((r) => {
     if (r.plan?.stops) stops = r.plan.stops.map((s) => ({ dur: 60, tag: '', ...s }));
+    restoreDraft();
     const proposed = takeProposal();
     renderList();
     renderBar();

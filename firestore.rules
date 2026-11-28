@@ -161,6 +161,14 @@ service cloud.firestore {
       && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
       && request.resource.data.votes[me()] is int && request.resource.data.votes[me()] >= 0
       && request.resource.data.votes[me()] < request.resource.data.options.size(); }
+  // chats/{s}: la conversazione con l'AI (ultime 60 voci). Solo il titolare del posto la legge e la scrive; list e delete negati.
+  match /chats/{s} {
+    allow get: if owns(s);
+    allow create, update: if owns(s) && request.resource.data.keys().hasOnly(['messages','at'])
+      && request.resource.data.keys().hasAll(['messages','at'])
+      && request.resource.data.messages is list && request.resource.data.messages.size() <= 60
+      && request.resource.data.at == request.time;
+    allow list, delete: if false; }
   match /usage/{s} {
     allow read: if owns(s);
     allow create: if owns(s) && request.resource.data.n == 1;

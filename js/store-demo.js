@@ -2,17 +2,16 @@
 // Permessi simulati con logic.canReadAssign, canReadPlan e canReadHandoff (specchio di firestore.rules).
 // Come il backend vero, al client arriva solo la propria assegnazione; le altre si leggono con getAssign quando sono rivelate.
 import { CONFIG } from './config.js';
+import { demoKeysToClear, DEMO_VERSION_KEY, localKey } from './keys.js';
 import { now } from './clock.js';
-import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, pinHash, fail, SEATS } from './logic.js';
+import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canAccessChat, validChat, canVoteMeal, validMealOptions, pinHash, fail, SEATS } from './logic.js';
 
 // Versione del formato dei dati demo: se cambia, lo stato vecchio (con tutte le assegnazioni in chiaro) viene svuotato.
 const VERSION = '5';
 try {
-  if (localStorage.getItem('dispersi-demo:version') !== VERSION) {
-    for (const k of Object.keys(localStorage)) {
-      if (/^(dispersi-demo:|dispersi:seen-draw:|dispersi:chat:)/.test(k) || k === 'dispersi:session') localStorage.removeItem(k);
-    }
-    localStorage.setItem('dispersi-demo:version', VERSION);
+  if (localStorage.getItem(DEMO_VERSION_KEY) !== VERSION) {
+    for (const k of demoKeysToClear(Object.keys(localStorage))) localStorage.removeItem(k); // solo chiavi demo: i dati reali non si toccano
+    localStorage.setItem(DEMO_VERSION_KEY, VERSION);
   }
 } catch { /* senza storage la demo non funziona comunque */ }
 
@@ -34,7 +33,7 @@ const need = (code) => {
   }
   return t;
 };
-const currentSeat = () => { try { return JSON.parse(localStorage.getItem('dispersi:session'))?.seat || null; } catch { return null; } };
+const currentSeat = () => { try { return JSON.parse(localStorage.getItem(localKey('session')))?.seat || null; } catch { return null; } };
 const seatNum = (s) => Number(s.slice(1));
 
 export default {
@@ -193,6 +192,17 @@ export default {
     }
     m.votes[seat] = idx;
     write(code, t);
+  },
+
+  // Chat privata: solo il titolare del posto (come nelle regole), ultime 60 voci
+  async loadChat(code, seat) {
+    if (!canAccessChat({ viewer: currentSeat(), owner: seat })) return [];
+    try { const m = JSON.parse(localStorage.getItem(localKey(`chat-doc:${code}:${seat}`)))?.messages; return Array.isArray(m) ? m : []; } catch { return []; }
+  },
+
+  async saveChat(code, seat, messages) {
+    if (!canAccessChat({ viewer: currentSeat(), owner: seat }) || !validChat(messages)) throw fail('denied', 'Non puoi salvare questa chat.');
+    localStorage.setItem(localKey(`chat-doc:${code}:${seat}`), JSON.stringify({ messages, at: now().toISOString() }));
   },
 
   async bumpUsage(code, seat, limit) {

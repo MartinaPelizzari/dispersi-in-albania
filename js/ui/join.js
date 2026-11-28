@@ -1,6 +1,7 @@
 // Ingresso: il viaggio è uno solo, con 4 persone fisse. "Chi sei?", poi PIN (nuovo, ripetuto, oppure quello già scelto).
 import { CONFIG, DEMO } from '../config.js';
 import { SEATS } from '../logic.js';
+import { demoKeysToClear } from '../keys.js';
 import { h, clear, icon, logo, avatar, ask } from './dom.js';
 
 export function mount(root, ctx) {
@@ -19,9 +20,7 @@ export function mount(root, ctx) {
   const resetDemo = async () => {
     if (!await ask('Ricominciare la demo da zero? Spariscono persone, PIN, fette e piani salvati su questo dispositivo.', { ok: 'Ricomincia', danger: true })) return;
     try {
-      for (const k of Object.keys(localStorage)) {
-        if (/^(dispersi-demo:|dispersi:)/.test(k) && k !== 'dispersi-demo:version') localStorage.removeItem(k);
-      }
+      for (const k of demoKeysToClear(Object.keys(localStorage))) localStorage.removeItem(k); // solo chiavi demo
     } catch { /* niente */ }
     location.reload();
   };

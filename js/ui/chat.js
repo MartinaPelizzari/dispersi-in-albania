@@ -5,14 +5,21 @@ import { classify, ZONES } from '../zone.js';
 import { TAG_LABELS } from '../logic.js';
 import { h, clear, levelBadge, icon } from './dom.js';
 import { PROPOSAL_KEY } from './editor.js';
+import { localKey } from '../keys.js';
 
 export function mount(root, ctx) {
-  const key = `dispersi:chat:${ctx.code}:${ctx.seat}`;
+  const key = localKey(`chat:${ctx.code}:${ctx.seat}`); // copia locale: cache e riserva offline della chat su Firestore
   const zone = ctx.state.mine.zone;
   const zname = ZONES[zone].name;
   let history = [];
   try { history = JSON.parse(localStorage.getItem(key)) || []; } catch { history = []; }
-  const save = () => { try { localStorage.setItem(key, JSON.stringify(history.slice(-60))); } catch { /* niente */ } };
+  // Chat su Firestore (privata, stesso formato con role 'model'); il locale resta cache e riserva offline.
+  const toRemote = (list) => list.slice(-60).map((m) => ({ role: m.role === 'user' ? 'user' : 'model', text: String(m.text).slice(0, 4000) }));
+  const fromRemote = (list) => list.map((m) => ({ role: m.role === 'user' ? 'user' : 'ai', text: m.text }));
+  let syncTimer;
+  let synced = false; // vero dopo il primo caricamento: prima non si scrive su Firestore, per non sovrascrivere la chat già salvata
+  const push = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = 0; if (synced) ctx.store.saveChat(ctx.code, ctx.seat, toRemote(history)).catch(() => {}); }, 800); };
+  const save = () => { try { localStorage.setItem(key, JSON.stringify(history.slice(-60))); } catch { /* niente */ } push(); };
 
   const log = h('div', { class: 'log', role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversazione con l\'assistente' });
   const meter = h('div', { class: 'ai-meter', role: 'status', 'data-level': 'ok' });
@@ -145,10 +152,24 @@ export function mount(root, ctx) {
 
   paintLog();
   paintCounter();
+  // Apertura: la chat vera sta su Firestore. Se è vuota e c'è una chat locale vecchia, la migra una volta sola.
+  ctx.store.loadChat(ctx.code, ctx.seat).then((remote) => {
+    if (dead) return;
+    synced = true;
+    if (remote.length) {
+      const mine = JSON.stringify(toRemote(history));
+      const ahead = history.length > remote.length && mine.startsWith(JSON.stringify(remote).slice(0, -1)); // locale più avanti (offline): vince
+      if (ahead) push();
+      else if (!busy && mine !== JSON.stringify(remote)) { history = fromRemote(remote); try { localStorage.setItem(key, JSON.stringify(history)); } catch { /* niente */ } paintLog(); }
+    } else if (history.length) { clearTimeout(syncTimer); ctx.store.saveChat(ctx.code, ctx.seat, toRemote(history)).catch(() => {}); }
+  }).catch(() => {}); // offline: si resta con la copia locale
   ctx.store.getUsage(ctx.code, ctx.seat).then((n) => { used = n; paintCounter(); }).catch(() => {});
   let draft = null;
-  try { draft = sessionStorage.getItem('dispersi:chatdraft'); sessionStorage.removeItem('dispersi:chatdraft'); } catch { /* niente */ }
+  try { draft = sessionStorage.getItem(localKey('chatdraft')); sessionStorage.removeItem(localKey('chatdraft')); } catch { /* niente */ }
   if (draft) input.value = draft;
 
-  return { update() {}, destroy() { dead = true; } };
+  return { update() {}, destroy() {
+    dead = true;
+    if (syncTimer) { clearTimeout(syncTimer); if (synced) ctx.store.saveChat(ctx.code, ctx.seat, toRemote(history)).catch(() => {}); } // salva lo scambio ancora in attesa
+  } };
 }

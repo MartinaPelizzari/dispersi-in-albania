@@ -49,6 +49,16 @@ npm test
 2. Settings > Pages > Source: ramo `main`, cartella `/ (root)`.
 3. Il file `.nojekyll` è già presente. Il sito sarà su `https://<utente>.github.io/<repository>/`.
 
+## Aggiornare l'app senza perdere dati
+
+Gli aggiornamenti (grafica e funzioni) non devono mai far perdere fetta, itinerario, chat, turno, proposte e voti.
+
+- Non cambiare `tripId` (`dispersi-2026`), gli id dei documenti né i nomi dei campi senza una migrazione che sposti i dati già scritti.
+- Le regole nuove devono accettare anche i documenti già scritti (aggiungi campi facoltativi, non renderli obbligatori).
+- Le chiavi del browser sono separate per modalità: la demo usa solo `dispersi-demo:...`, l'app vera `dispersi:...` (sessione, chat, bozze). Azzerare la demo non tocca mai le chiavi vere; non rinominare quelle vere.
+- Il service worker cancella solo le sue cache (`dispersi-v*`): non tocca localStorage né IndexedDB, dove Firebase Auth tiene l'utente anonimo, e non ricarica la pagina.
+- La chat con Gemini sta su Firestore (`trips/{t}/chats/{posto}`, privata); le modifiche non salvate di itinerario e proposte dei pasti sono bozze locali, ripristinate alla riapertura.
+
 ## Installare l'app sul telefono
 
 Una volta pubblicata, il sito si installa come un'app, con icona e schermo intero.

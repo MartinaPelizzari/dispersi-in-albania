@@ -9,13 +9,15 @@
 //   watchMeal(code, id, cb, seat?) -> unsub   cb({ meal: {options, votes, at} | null } | { secret: true } | { error })
 //     (id in MEAL_IDS; `seat` serve solo alla demo per sapere chi guarda)
 //   saveMeal(code, id, options)  (azzera i voti)   voteMeal(code, id, seat, idx)
+//   loadChat(code, seat) -> [{ role: 'user'|'model', text }]  saveChat(code, seat, messages)  (privata: solo il titolare del posto)
 //   bumpUsage(code, seat, limit) -> n    getUsage(code, seat) -> n
 import { DEMO } from './config.js';
+import { localKey } from './keys.js';
 
 
 export const store = (await import(DEMO ? './store-demo.js' : './store-firebase.js')).default;
 
-const SESSION = 'dispersi:session';
+const SESSION = localKey('session');
 export function getSession() {
   try { return JSON.parse(localStorage.getItem(SESSION)) || null; } catch { return null; }
 }

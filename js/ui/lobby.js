@@ -1,9 +1,10 @@
 // Sala d'attesa, estrazione e animazione di sorteggio (carte che si girano).
 import { SEATS } from '../logic.js';
 import { ZONES } from '../zone.js';
+import { localKey } from '../keys.js';
 import { h, clear, icon, logo, avatar, ask } from './dom.js';
 
-const seenKey = (code, seat) => `dispersi:seen-draw:${code}:${seat}`;
+const seenKey = (code, seat) => localKey(`seen-draw:${code}:${seat}`);
 const seen = (code, seat) => { try { return localStorage.getItem(seenKey(code, seat)) === '1'; } catch { return false; } };
 const markSeen = (code, seat) => { try { localStorage.setItem(seenKey(code, seat), '1'); } catch { /* niente */ } };
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;

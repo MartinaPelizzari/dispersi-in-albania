@@ -311,3 +311,11 @@ export function mealDistanceWarning(lastStop, option, cfg = CONFIG) {
   const min = estDrive(lastStop, option);
   return min > cfg.mealMaxMin ? `"${option.name || 'Il posto'}" è a circa ${min} minuti di guida dall'ultima tappa: meglio entro ${cfg.mealMaxMin}.` : null;
 }
+
+// ---------- Chat con l'AI (privata) ----------
+// Solo il titolare del posto la legge e la scrive (specchio di trips/{t}/chats/{s} nelle regole).
+export const CHAT_MAX = 60;
+export const CHAT_TEXT_MAX = 4000;
+export const canAccessChat = ({ viewer, owner }) => !!viewer && viewer === owner;
+export const validChat = (m) => Array.isArray(m) && m.length <= CHAT_MAX
+  && m.every((x) => x && (x.role === 'user' || x.role === 'model') && typeof x.text === 'string' && x.text.length <= CHAT_TEXT_MAX);

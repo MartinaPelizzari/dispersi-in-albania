@@ -272,6 +272,24 @@ export default {
     }
   },
 
+  // Chat con l'AI, privata: trips/{t}/chats/{seat}, la legge e la scrive solo il titolare. Ultime 60 voci.
+  async loadChat(code, seat) {
+    await uid();
+    try {
+      const s = await getDoc(sub(code, 'chats', seat));
+      return s.exists() && Array.isArray(s.data().messages) ? s.data().messages : [];
+    } catch (e) {
+      if (denied(e)) return [];
+      throw e;
+    }
+  },
+
+  async saveChat(code, seat, messages) {
+    await uid();
+    const list = messages.slice(-60).map((m) => ({ role: m.role, text: String(m.text).slice(0, 4000) }));
+    await setDoc(sub(code, 'chats', seat), { messages: list, at: serverTimestamp() });
+  },
+
   async bumpUsage(code, seat, limit) {
     await uid();
     const ref = sub(code, 'usage', seat);

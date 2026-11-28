@@ -1,12 +1,13 @@
 // Service worker: la shell dell'app (pagina, CSS, moduli, icone) si mette in cache all'installazione.
 // Per i file della stessa origine vale network-first con attesa breve: con rete buona arriva la versione nuova,
 // con rete lenta o assente si usa la copia in cache e intanto la cache si aggiorna. Firebase, CDN, mappe e API esterne non passano di qui.
-const CACHE = 'dispersi-v2';
+// Il service worker cancella solo le sue Cache Storage: mai localStorage né IndexedDB (lì Firebase Auth tiene l'utente anonimo).
+const CACHE = 'dispersi-v3';
 const WAIT_MS = 2000;
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'favicon.svg',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
-  ...['app', 'config', 'store', 'store-demo', 'store-firebase', 'firebase-app', 'clock', 'logic', 'zone', 'geo', 'schedule', 'places', 'icons',
+  ...['app', 'config', 'keys', 'store', 'store-demo', 'store-firebase', 'firebase-app', 'clock', 'logic', 'zone', 'geo', 'schedule', 'places', 'icons',
     'ai', 'ai-mock', 'ai-firebase', 'prompts'].map((n) => `js/${n}.js`),
   ...['dom', 'join', 'lobby', 'mission', 'editor', 'meals', 'chat', 'reveal', 'map', 'place-search', 'meal-watch'].map((n) => `js/ui/${n}.js`),
 ];

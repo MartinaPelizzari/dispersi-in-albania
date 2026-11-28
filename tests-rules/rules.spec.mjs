@@ -669,3 +669,47 @@ describe('pasti', () => {
     await ko(getDoc(T(dbOf(U.s1), 'meals', 'sat-colazione')));
   });
 });
+
+describe('chats con l\'AI: private', () => {
+  const MSGS = (n = 2) => Array.from({ length: n }, (_, i) => ({ role: i % 2 ? 'model' : 'user', text: 'ciao ' + i }));
+  const saveChat = (db, seat, messages = MSGS()) => setDoc(T(db, 'chats', seat), { messages, at: serverTimestamp() });
+  test('il titolare scrive, aggiorna e rilegge la propria chat', async () => {
+    await stDraw();
+    await ok(saveChat(dbOf(U.s1), 's1'));
+    await ok(saveChat(dbOf(U.s1), 's1', MSGS(6)));
+    const d = await ok(getDoc(T(dbOf(U.s1), 'chats', 's1')));
+    assert.equal(d.data().messages.length, 6);
+  });
+  test('gli altri membri non leggono né scrivono la chat altrui', async () => {
+    await stDraw();
+    await ok(saveChat(dbOf(U.s1), 's1'));
+    for (const s of ['s2', 's3', 's4']) {
+      await ko(getDoc(T(dbOf(U[s]), 'chats', 's1')));
+      await ko(saveChat(dbOf(U[s]), 's1'));
+    }
+  });
+  test('chi non è membro, o non è autenticato, non accede', async () => {
+    await stDraw();
+    await ok(saveChat(dbOf(U.s1), 's1'));
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'chats', 's1')));
+    await ko(saveChat(dbOf('uid-estraneo'), 's1'));
+    await ko(getDoc(T(anon(), 'chats', 's1')));
+    await ko(saveChat(anon(), 's1'));
+  });
+  test('list e delete negati', async () => {
+    await stDraw();
+    await ok(saveChat(dbOf(U.s1), 's1'));
+    await ko(getDocs(collection(dbOf(U.s1), 'trips', code, 'chats')));
+    await ko(deleteDoc(T(dbOf(U.s1), 'chats', 's1')));
+  });
+  test('più di 60 messaggi, chiavi in più, at falso o messaggi non lista: rifiutati', async () => {
+    await stDraw();
+    const db = dbOf(U.s1);
+    await ok(saveChat(db, 's1', MSGS(60)));
+    await ko(saveChat(db, 's1', MSGS(61)));
+    await ko(setDoc(T(db, 'chats', 's1'), { messages: MSGS(), at: serverTimestamp(), extra: 1 }));
+    await ko(setDoc(T(db, 'chats', 's1'), { messages: MSGS() }));
+    await ko(setDoc(T(db, 'chats', 's1'), { messages: MSGS(), at: Timestamp.fromMillis(1000) }));
+    await ko(setDoc(T(db, 'chats', 's1'), { messages: 'testo', at: serverTimestamp() }));
+  });
+});

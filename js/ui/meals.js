@@ -1,6 +1,7 @@
 // Scheda "Pasti": chi ha la mattina propone 2-3 posti per il pranzo, chi ha il pomeriggio per la cena.
 // Le proposte si aprono a tutti dalle 09:00 del giorno (o con i 4 voti "rivela tutto"); ognuno vota il preferito.
 import { CONFIG } from '../config.js';
+import { localKey } from '../keys.js';
 import { generateMeals, explainAiError } from '../ai.js';
 import { now } from '../clock.js';
 import { shiftDay, shiftPart, mealOfShift, fmtHM, tiranaMinutes, A_END, B_START, B_END, tallyMeal, validMealOptions, mealDistanceWarning } from '../logic.js';
@@ -27,6 +28,20 @@ export function mount(root, ctx) {
   let savedKey = '';
   let lastStop = null;
   let busy = false;
+  // Bozza locale delle proposte: sopravvive a chiusura o ricarica. Resta sul telefono (non su meals/{id}: ogni scrittura azzererebbe i voti).
+  const draftKey = () => localKey(`draft:meal:${ctx.code}:${ctx.seat}:${myId()}`);
+  const setDraft = (v) => { try { if (v) localStorage.setItem(draftKey(), JSON.stringify(v)); else localStorage.removeItem(draftKey()); } catch { /* niente */ } };
+  const touch = () => { dirty = true; setDraft(draft); };
+  function restoreDraft() {
+    const id = myId();
+    if (!id || locked(id)) { if (id) setDraft(null); return; }
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(draftKey())); } catch { /* bozza illeggibile */ }
+    if (!Array.isArray(v) || v.length !== 3 || !v.some(Boolean)) return;
+    draft = v.map((p) => (p && p.name ? p : null)); dirty = true;
+    renderEditor();
+    say('Ho ripristinato le proposte che non avevi ancora salvato.', 'info');
+  }
   const editorBox = h('section', { class: 'card stack meal-editor' });
   const cardsBox = h('div', { class: 'stack' });
   const msg = h('p', { class: 'alert', role: 'status', hidden: true });
@@ -64,11 +79,11 @@ export function mount(root, ctx) {
       const warn = mealDistanceWarning(lastStop, p);
       editorBox.append(h('div', { class: 'meal-pick stack tight' },
         h('div', { class: 'row between' }, h('div', null, h('p', { class: 'eyebrow' }, label), h('strong', null, p.name)),
-          h('button', { class: 'btn btn--ghost btn--icon is-danger', type: 'button', 'aria-label': `Togli ${p.name}`, onclick: () => { draft[i] = null; dirty = true; renderEditor(); } }, icon('Trash2'))),
+          h('button', { class: 'btn btn--ghost btn--icon is-danger', type: 'button', 'aria-label': `Togli ${p.name}`, onclick: () => { draft[i] = null; touch(); renderEditor(); } }, icon('Trash2'))),
         warn ? h('p', { class: 'alert alert--warn' }, warn) : null,
         h('label', { class: 'sr', for: `mn${i}` }, `Nota su ${p.name}`),
         h('input', { id: `mn${i}`, class: 'input--quiet', type: 'text', maxlength: 160, value: p.note || '', placeholder: 'Nota facoltativa (cosa si mangia, atmosfera...)',
-          oninput: (e) => { p.note = e.target.value; dirty = true; syncSave(); } })));
+          oninput: (e) => { p.note = e.target.value; touch(); syncSave(); } })));
     });
 
     const aiBtn = h('button', { class: 'btn btn--secondary btn--block', type: 'button', onclick: () => ask(aiBtn) }, icon('WandSparkles'), 'Chiedimi 3 proposte');
@@ -91,7 +106,7 @@ export function mount(root, ctx) {
       box.append(h('p', { class: 'alert', role: 'alert' }, 'Questo posto è fuori dall\'Albania: scegline uno vicino a Tirana o al tuo percorso.'));
       return;
     }
-    draft[i] = p; dirty = true; say('');
+    draft[i] = p; touch(); say('');
     renderEditor();
   }
 
@@ -102,7 +117,7 @@ export function mount(root, ctx) {
     busy = true; syncSave();
     try {
       await ctx.store.saveMeal(ctx.code, id, opts, ctx.seat);
-      dirty = false; savedKey = JSON.stringify(opts);
+      dirty = false; setDraft(null); savedKey = JSON.stringify(opts);
       toast('Proposte salvate', { icon: 'Utensils' });
       say('Proposte salvate. Se le avevi già salvate, i voti sono ripartiti da zero.', 'ok');
     } catch (e) { say(`Non sono riuscito a salvare: ${e.message}`); }
@@ -127,7 +142,7 @@ export function mount(root, ctx) {
         .map((o) => ({ name: String(o.name).slice(0, 60), lat: Number(o.lat.toFixed(5)), lng: Number(o.lng.toFixed(5)), note: String(o.note || '').slice(0, 160) }))
         .filter((o) => validMealOptions([o, o])).slice(0, 3);
       if (list.length < 2) { const own = new Error('L\'AI non ha proposto posti validi: riprova o cerca tu i posti.'); own.own = true; throw own; }
-      draft = [list[0], list[1], list[2] || null]; dirty = true;
+      draft = [list[0], list[1], list[2] || null]; touch();
       busy = false;
       renderEditor();
       say('Ecco le proposte: controllale, ritocca le note e salva.', 'info');
@@ -224,6 +239,7 @@ export function mount(root, ctx) {
         h('button', { class: 'btn btn--primary btn--sm', type: 'button', onclick: () => editorBox.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, icon('Utensils', { size: 16 }), 'Inserisci le proposte')),
       editorBox, cardsBox);
     renderEditor();
+    restoreDraft();
     renderCards();
     watcher.sync();
     ctx.store.getPlan(ctx.code, ctx.seat, ctx.seat).then((r) => {
