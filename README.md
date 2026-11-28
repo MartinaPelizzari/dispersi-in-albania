@@ -49,6 +49,15 @@ npm test
 2. Settings > Pages > Source: ramo `main`, cartella `/ (root)`.
 3. Il file `.nojekyll` è già presente. Il sito sarà su `https://<utente>.github.io/<repository>/`.
 
+## Installare l'app sul telefono
+
+Una volta pubblicata, il sito si installa come un'app, con icona e schermo intero.
+
+- **iPhone (Safari):** apri il sito, tocca Condividi, poi "Aggiungi alla schermata Home" e conferma con "Aggiungi".
+- **Android (Chrome):** apri il sito, tocca il menu con i tre puntini, poi "Installa app" (o "Aggiungi a schermata Home") e conferma.
+
+L'app si aggiorna da sola: con la connessione carica sempre l'ultima versione.
+
 ## Come si gioca
 
 1. Ognuno apre il sito, tocca il proprio nome ("Chi sei?") e sceglie un PIN di 6 cifre (ripetuto). Su un posto già occupato basta il PIN, per rientrare da un altro dispositivo. Il documento del viaggio lo crea il primo che entra: le regole accettano solo i 4 nomi fissi e i turni fissi.

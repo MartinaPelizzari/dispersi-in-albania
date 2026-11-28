@@ -168,6 +168,10 @@ function chrome() {
   top.append(...bits);
 }
 
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+
 window.addEventListener('hashchange', route);
 try {
   start();
