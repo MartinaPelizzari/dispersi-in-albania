@@ -27,7 +27,7 @@ export const CONFIG = {
     sunB: { start: '2026-12-06T15:00:00+01:00', end: '2026-12-06T19:00:00+01:00' },
   },
   center: { lat: 41.3275, lng: 19.8187 }, // Tirana
-  radiusKm: 50,       // raggio massimo delle fette
+  radiusKm: 80,       // raggio massimo delle fette
   urbanKm: 3,         // fascia urbana neutra
   tolDeg: 5,          // tolleranza angolare al confine
   tolKm: 1.5,         // tolleranza in km al confine

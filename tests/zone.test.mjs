@@ -57,7 +57,7 @@ test('ogni luogo curato cade davvero nella sua fetta (dentro)', () => {
 });
 
 test('ogni luogo curato sta entro radiusKm da Tirana e nella fetta dichiarata', () => {
-  assert.equal(CONFIG.radiusKm, 50);
+  assert.equal(CONFIG.radiusKm, 80);
   for (const p of PLACES) {
     const d = haversine(C, p);
     assert.ok(d <= CONFIG.radiusKm, `${p.name}: ${d.toFixed(1)} km da Tirana, oltre ${CONFIG.radiusKm}`);
