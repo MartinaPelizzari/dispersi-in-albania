@@ -5,7 +5,7 @@ import { SEATS, MEAL_IDS, tallyMeal } from '../logic.js';
 import { mealWatcher, mealIsOpen } from './meal-watch.js';
 import { ZONES } from '../zone.js';
 import { h, clear, SHIFT_NAMES, hours, levelBadge, icon, avatar, zoneTag } from './dom.js';
-import { TAG_LABELS } from '../logic.js';
+import { TAG_LABELS, planCost, stopCost } from '../logic.js';
 import { routesMap } from './map.js';
 
 export function mount(root, ctx) {
@@ -81,17 +81,17 @@ export function mount(root, ctx) {
         h('summary', null, `${altItems.length} ${altItems.length === 1 ? 'alternativa' : 'alternative'} al piano`),
         h('ul', { class: 'alt-rows' }, altItems.map((alt) => h('li', null,
           h('strong', null, alt.title),
-          h('span', { class: 'hint' }, alt.stops.length ? alt.stops.map((y) => y.name).join(' → ') : 'Nessuna tappa')))));
+          h('span', { class: 'hint' }, alt.stops.length ? `${alt.stops.map((y) => y.name).join(' → ')}${planCost(alt.stops) ? ` · ${planCost(alt.stops)} € a persona` : ''}` : 'Nessuna tappa')))));
       cards.push(h('section', { class: 'person-card is-open', 'data-zone': a.zone },
         head,
         h('p', { class: 'eyebrow' }, sl ? `${SHIFT_NAMES[sl.shift]}, ${hours(sh)}` : 'Turno da decidere'),
         !p ? h('p', { class: 'hint' }, 'Carico...')
           : p.secret ? h('p', { class: 'hint' }, 'Piano ancora segreto.')
           : !stops.length ? h('p', { class: 'hint' }, 'Nessuna tappa inserita.')
-          : h('ol', { class: 'timeline' }, stops.map((y, n) => h('li', { class: 'tl-item' },
+          : [h('ol', { class: 'timeline' }, stops.map((y, n) => h('li', { class: 'tl-item' },
               h('span', { class: 'tl-time' }, y.dur ? `${y.dur}'` : ''),
               h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
-              h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.tag ? h('p', { class: 'tl-clock' }, TAG_LABELS[y.tag] || '') : null, y.note ? h('p', { class: 'tl-note' }, y.note) : null)))),
+              h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.tag || stopCost(y) ? h('p', { class: 'tl-clock' }, [y.tag ? TAG_LABELS[y.tag] || '' : '', stopCost(y) ? `${y.tag ? ' · ' : ''}${stopCost(y)} € a persona` : ''].join('')) : null, y.note ? h('p', { class: 'tl-note' }, y.note) : null)))), h('p', { class: 'plan-cost' }, `Costo delle tappe: ${planCost(stops)} € a persona`)],
         altList));
     }
     // Vista d'insieme per giorno: mattina, pranzo vincitore, pomeriggio, cena vincitrice

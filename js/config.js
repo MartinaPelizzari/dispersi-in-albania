@@ -33,6 +33,7 @@ export const CONFIG = {
   tolKm: 1.5,         // tolleranza in km al confine
   handoffMaxMin: 60,  // minuti massimi di guida da Tirana alla fine del turno A (13:00)
   stopMin: 45,        // sosta stimata nell'ultima tappa (per calcolare la fine del turno)
+  budgetMaxEur: null, // tetto di spesa delle tappe, in euro a persona, sulla somma dei 4 piani (null = nessun tetto)
   mealMaxMin: 30,     // minuti massimi di guida stimata dall'ultima tappa al posto proposto per pranzo o cena
   aiModel: 'gemini-3.5-flash-lite',
   aiMsgLimit: 80,     // messaggi AI per persona

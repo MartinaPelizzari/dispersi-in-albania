@@ -35,13 +35,38 @@ service cloud.firestore {
   function revealed(s) { return request.time >= trip().shifts[slot(s).shift].start || trip().votes.size() == 4; }
   function validCell(c) { return c.keys().hasOnly(['lat','lng']) && c.lat is int && c.lng is int
     && c.lat >= 780 && c.lat <= 870 && c.lng >= 370 && c.lng <= 430; }
-  // Riassunto del piano: SOLO aree approssimate (celle da 0,05 gradi) e durate. Limite noto: lo legge ogni membro.
-  function validSummary(x) { return x.keys().hasOnly(['startCell','endCell','durMin','lightMin','eveningMin','at'])
+  // Nucleo del riassunto: SOLO aree approssimate (celle da 0,05 gradi) e durate. Lo stesso nucleo compone la fotografia (basis).
+  function validCore(x) { return x.keys().hasAll(['startCell','endCell','durMin','lightMin','eveningMin'])
     && validCell(x.startCell) && validCell(x.endCell)
     && x.durMin is int && x.durMin % 10 == 0 && x.durMin > 0 && x.durMin <= 900
     && x.lightMin is int && x.lightMin >= 0 && x.lightMin <= 900
-    && x.eveningMin is int && x.eveningMin >= 0 && x.eveningMin <= 900
+    && x.eveningMin is int && x.eveningMin >= 0 && x.eveningMin <= 900; }
+  // Riassunto del piano. costEur (facoltativo, 12 tappe da 500 euro al massimo) è la spesa delle tappe a persona. Limite noto: lo legge ogni membro.
+  function validSummary(x) { return x.keys().hasOnly(['startCell','endCell','durMin','lightMin','eveningMin','costEur','at'])
+    && validCore(x)
+    && (!('costEur' in x) || (x.costEur is int && x.costEur >= 0 && x.costEur <= 6000))
     && x.at == request.time; }
+  function validBasisItem(x) { return x is map && x.keys().hasOnly(['startCell','endCell','durMin','lightMin','eveningMin']) && validCore(x); }
+  // Fotografia dei 4 riassunti usati per assegnare i turni
+  function validBasis(b) { return b is map && b.keys().hasOnly(['s1','s2','s3','s4']) && b.keys().hasAll(['s1','s2','s3','s4'])
+    && validBasisItem(b.s1) && validBasisItem(b.s2) && validBasisItem(b.s3) && validBasisItem(b.s4); }
+  // Proposta di scambio dei turni: nuova fotografia, miglioramento stimato e voti (lista di posti), nessun voto alla nascita
+  function validProposal(x) { return x.keys().hasOnly(['basis','gain','driveSaved','overSaved','votes','at'])
+    && x.keys().hasAll(['basis','gain','driveSaved','overSaved','votes','at'])
+    && x.votes == [] && x.at == request.time
+    && x.gain is number && x.gain >= 0 && x.gain <= 100000
+    && x.driveSaved is number && x.driveSaved >= -100000 && x.driveSaved <= 100000
+    && x.overSaved is number && x.overSaved >= -100000 && x.overSaved <= 100000
+    && validBasis(x.basis); }
+  function beforeSat() { return request.time < trip().shifts.satA.start; }
+  function proposal() { return get(/databases/$(db)/documents/trips/$(t)/reschedule/proposal).data; }
+  function proposalAfter() { return getAfter(/databases/$(db)/documents/trips/$(t)/reschedule/proposal).data; }
+  // Lo scambio dei turni è valido solo se nello stesso batch la proposta, che prima non era applicata e aveva i 4 voti, passa ad applied
+  function swapApplied() { return proposalAfter().applied == true && !proposal().get('applied', false) && proposal().votes.size() == 4 && beforeSat(); }
+  // Il voto: la lista cambia al massimo del proprio posto (aggiunto o tolto), senza doppioni
+  function ownVoteOnly() { let n = request.resource.data.votes; let o = resource.data.votes;
+    return n is list && n.size() == n.toSet().size()
+      && n.toSet().difference(o.toSet()).hasOnly([me()]) && o.toSet().difference(n.toSet()).hasOnly([me()]); }
   function validShifts(s) { return s.keys().hasOnly(['satA','satB','sunA','sunB'])
     && s.satA.start == timestamp.value(1796457600000)
     && s.satA.end == timestamp.value(1796472000000)
@@ -125,9 +150,13 @@ service cloud.firestore {
   match /schedule/{d} {
     allow read: if member();
     allow create: if d == 'result' && memberLite() && hasSummary('s1') && hasSummary('s2') && hasSummary('s3') && hasSummary('s4')
-      && request.resource.data.keys().hasOnly(['at','done']) && request.resource.data.at == request.time
-      && request.resource.data.done == true && validSlots();
-    allow update, delete: if false; }
+      && request.resource.data.keys().hasOnly(['at','done','basis']) && request.resource.data.at == request.time
+      && request.resource.data.done == true && validSlots()
+      && (!('basis' in request.resource.data) || validBasis(request.resource.data.basis));
+    // Dopo lo scambio dei turni cambia solo la fotografia, nello stesso batch che applica la proposta
+    allow update: if d == 'result' && memberLite() && changedOnly(['basis']) && validBasis(request.resource.data.basis)
+      && swapApplied() && proposalAfter().basis == request.resource.data.basis;
+    allow delete: if false; }
   // slot/{s}: il turno {shift} di ogni posto, calcolato dall'app. Il titolare lo legge sempre, gli altri quando è rivelato.
   match /slot/{s} {
     allow get: if owns(s) || (member() && revealed(s));
@@ -137,7 +166,22 @@ service cloud.firestore {
       && request.resource.data.keys().hasOnly(['shift'])
       && request.resource.data.shift in ['satA','satB','sunA','sunB']
       && validSlots();
-    allow update, delete: if false; }
+    // I turni cambiano solo con uno scambio approvato da tutti e 4 (proposta applicata nello stesso batch) e prima dell'inizio del sabato A
+    allow update: if s in SEATS() && memberLite() && request.resource.data.keys().hasOnly(['shift'])
+      && request.resource.data.shift in ['satA','satB','sunA','sunB'] && validSlots() && swapApplied();
+    allow delete: if false; }
+  // reschedule/proposal: proposta di scambio dei turni. La crea o la sostituisce (con voti azzerati) qualunque membro, solo prima del sabato A;
+  // ognuno aggiunge o toglie solo il proprio posto ai voti; con i 4 voti passa ad applied nel batch che aggiorna slot e schedule/result.
+  match /reschedule/{d} {
+    allow read: if d == 'proposal' && member();
+    allow create: if d == 'proposal' && memberLite() && scheduled() && beforeSat() && validProposal(request.resource.data);
+    allow update: if d == 'proposal' && memberLite() && beforeSat() && (
+      (changedOnly(['votes']) && !resource.data.get('applied', false) && ownVoteOnly())
+      || (changedOnly(['applied']) && request.resource.data.applied == true && !resource.data.get('applied', false)
+          && resource.data.votes.size() == 4
+          && resource.data.basis == getAfter(/databases/$(db)/documents/trips/$(t)/schedule/result).data.basis)
+      || (request.resource.data.basis != resource.data.basis && validProposal(request.resource.data)));
+    allow delete: if false; }
   match /plans/{s} {
     allow get: if owns(s) || (member() && revealed(s));
     allow create, update: if owns(s) && drawn() && request.resource.data.keys().hasOnly(['stops','updatedAt'])
@@ -160,7 +204,10 @@ service cloud.firestore {
     allow read: if member() && slot(me()).shift == day + 'B';
     allow create: if day in ['sat','sun'] && memberLite() && existsAfter(/databases/$(db)/documents/trips/$(t)/schedule/result)
       && !scheduled() && validHandoff(request.resource.data);
-    allow update: if member() && slot(me()).shift == day + 'A' && validHandoff(request.resource.data); }
+    // Dopo uno scambio dei turni i due passaggi li riscrive il batch che lo applica (proposta che passa ad applied nello stesso batch)
+    allow update: if validHandoff(request.resource.data)
+      && ((member() && slot(me()).shift == day + 'A')
+        || (day in ['sat','sun'] && memberLite() && swapApplied())); }
   // meals/{id}: 2-3 proposte per pranzo o cena e i voti (indice della proposta, un voto per posto). Le propone chi ha il turno
   // dell'autore, prima della fine di quel turno; le leggono gli altri dalle 09:00 del giorno o con i 4 voti. Id sconosciuto: negato.
   match /meals/{id} {

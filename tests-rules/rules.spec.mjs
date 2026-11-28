@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, serverTimestamp, Timestamp,
-  collection, getDocs, setLogLevel,
+  collection, getDocs, setLogLevel, arrayUnion, arrayRemove,
 } from 'firebase/firestore';
 import { CONFIG } from '../js/config.js';
 import { SEATS, pinHash, drawAssignments, roundHandoff, MEAL_IDS } from '../js/logic.js';
@@ -78,11 +78,14 @@ const handoffsData = () => ({
   sat: roundHandoff({ lat: 41.4, lng: 19.9, km: 22, min: 30, endMin: 12 * 60 + 40 }),
   sun: roundHandoff({ lat: 41.2, lng: 19.7, km: 18, min: 25, endMin: 12 * 60 + 30 }),
 });
-function writeSchedule(db, slots = Object.fromEntries(SEATS.map((s) => [s, { shift: SLOT[s] }])), handoffs = handoffsData()) {
+// Fotografia dei 4 riassunti (solo i campi che contano per i turni), come basisOf in logic.js
+const coreOf = (s, o = {}) => { const { startCell, endCell, durMin, lightMin, eveningMin } = summaryOf(s); return { startCell, endCell, durMin, lightMin, eveningMin, ...o }; };
+const basisData = (o = {}) => Object.fromEntries(SEATS.map((s) => [s, coreOf(s, o[s])]));
+function writeSchedule(db, slots = Object.fromEntries(SEATS.map((s) => [s, { shift: SLOT[s] }])), handoffs = handoffsData(), basis = basisData()) {
   return runTransaction(db, async (tx) => {
     const m = T(db, 'schedule', 'result');
     if ((await tx.get(m)).exists()) return;
-    tx.set(m, { at: serverTimestamp(), done: true });
+    tx.set(m, { at: serverTimestamp(), done: true, ...(basis ? { basis } : {}) });
     for (const s of SEATS) tx.set(T(db, 'slot', s), slots[s]);
     for (const day of ['sat', 'sun']) tx.set(T(db, 'handoffs', day), { ...handoffs[day], label: 'Prova', at: serverTimestamp() });
   });
@@ -114,7 +117,7 @@ async function stSchedule() { await stSummaries(); await ok(writeSchedule(dbOf(U
 
 // Viaggio con orari fissati a mano (regole disattivate): state dopo la pianificazione.
 // satA: iniziato e non finito; satB, sunA, sunB: nel futuro. `shifts` permette di cambiare gli orari.
-async function seedFull({ shifts, votes = {}, noSlots = false } = {}) {
+async function seedFull({ shifts, votes = {}, noSlots = false, basis, proposal } = {}) {
   const now = Date.now();
   const h = 3600 * 1000;
   const mk = (a, b) => ({ start: Timestamp.fromMillis(now + a * h), end: Timestamp.fromMillis(now + b * h) });
@@ -134,7 +137,8 @@ async function seedFull({ shifts, votes = {}, noSlots = false } = {}) {
     }
     await setDoc(T(db, 'draw', 'result'), { at: Timestamp.now(), done: true });
     if (!noSlots) {
-      await setDoc(T(db, 'schedule', 'result'), { at: Timestamp.now(), done: true });
+      await setDoc(T(db, 'schedule', 'result'), { at: Timestamp.now(), done: true, ...(basis ? { basis } : {}) });
+      if (proposal) await setDoc(T(db, 'reschedule', 'proposal'), { gain: 45, driveSaved: 10, overSaved: 0, at: Timestamp.now(), ...proposal });
       const hd = handoffsData();
       for (const d of ['sat', 'sun']) await setDoc(T(db, 'handoffs', d), { ...hd[d], label: 'Prova', at: Timestamp.now() });
     }
@@ -788,5 +792,201 @@ describe('chats con l\'AI: private', () => {
     await ko(setDoc(T(db, 'chats', 's1'), { messages: MSGS() }));
     await ko(setDoc(T(db, 'chats', 's1'), { messages: MSGS(), at: Timestamp.fromMillis(1000) }));
     await ko(setDoc(T(db, 'chats', 's1'), { messages: 'testo', at: serverTimestamp() }));
+  });
+});
+
+
+// ---------- costo delle tappe e scambio dei turni ----------
+// Orari fissati a mano con satA nel futuro (le regole controllano request.time contro l'inizio del sabato A)
+function futureShifts() {
+  const now = Date.now();
+  const hr = 3600 * 1000;
+  const mk = (a, b) => ({ start: Timestamp.fromMillis(now + a * hr), end: Timestamp.fromMillis(now + b * hr) });
+  return { satA: mk(2, 6), satB: mk(7, 11), sunA: mk(26, 30), sunB: mk(31, 35) };
+}
+const newBasis = () => basisData({ s1: { durMin: 230 } }); // una fotografia diversa da quella dei turni attuali
+const PROP = '4';
+const proposalData = (basis = newBasis(), extra = {}) => ({ basis, gain: 45, driveSaved: 10, overSaved: -5, votes: [], at: serverTimestamp(), ...extra });
+const propose = (db, p = proposalData()) => setDoc(T(db, 'reschedule', 'proposal'), p);
+const swapVote = (db, seat, on = true) => updateDoc(T(db, 'reschedule', 'proposal'), { votes: on ? arrayUnion(seat) : arrayRemove(seat) });
+const NEW_SLOT = { s1: 'satB', s2: 'satA', s3: 'sunA', s4: 'sunB' };
+// applySwap: nuovi turni, nuova fotografia e proposta applicata in un batch (come store-firebase.js)
+function applySwap(db, { slots = NEW_SLOT, basis = newBasis(), applied = true, handoffs = null } = {}) {
+  const b = writeBatch(db);
+  if (handoffs) for (const day of ['sat', 'sun']) b.set(T(db, 'handoffs', day), { ...handoffs[day], label: 'Nuovo', at: serverTimestamp() });
+  for (const s of SEATS) b.update(T(db, 'slot', s), { shift: slots[s] });
+  b.update(T(db, 'schedule', 'result'), { basis });
+  b.update(T(db, 'reschedule', 'proposal'), { applied });
+  return b.commit();
+}
+const ALL = ['s1', 's2', 's3', 's4'];
+
+describe('costo delle tappe', () => {
+  test('summary con costEur intero 0-6000: accettato; senza costEur (vecchi riassunti): accettato', async () => {
+    await stDraw();
+    await ok(saveSummary(dbOf(U.s1), 's1', { ...summaryOf('s1'), costEur: 35 }));
+    await ok(saveSummary(dbOf(U.s2), 's2', { ...summaryOf('s2'), costEur: 0 }));
+    await ok(saveSummary(dbOf(U.s3), 's3', { ...summaryOf('s3'), costEur: 6000 }));
+    await ok(saveSummary(dbOf(U.s4), 's4'));
+  });
+  test('summary con costEur negativo, decimale, testo o oltre 6000: negato', async () => {
+    await stDraw();
+    for (const bad of [-1, 12.5, '10', 6001, null]) await ko(saveSummary(dbOf(U.s1), 's1', { ...summaryOf('s1'), costEur: bad }));
+  });
+  test('tappe con cost in plans e alts: salvate (la validazione fine è del client)', async () => {
+    await stDraw();
+    await ok(savePlan(dbOf(U.s1), 's1', [{ name: 'Kruja', lat: 41.5, lng: 19.8, dur: 60, cost: 8 }]));
+    await ok(saveAlts(dbOf(U.s1), 's1', [{ title: 'Se piove', stops: [{ name: 'Museo', dur: 60, cost: 12 }] }]));
+  });
+});
+
+describe('schedule/result con la fotografia (basis)', () => {
+  test('creazione con basis valida: accettata; senza basis (vecchio client): accettata', async () => {
+    await stSummaries();
+    await ok(writeSchedule(dbOf(U.s1)));
+    await env.clearFirestore();
+    await stSummaries();
+    await ok(writeSchedule(dbOf(U.s1), undefined, undefined, null));
+  });
+  test('basis malformata: negata', async () => {
+    await stSummaries();
+    const b = basisData();
+    await ko(writeSchedule(dbOf(U.s1), undefined, undefined, { s1: b.s1, s2: b.s2, s3: b.s3 })); // manca un posto
+    await ko(writeSchedule(dbOf(U.s1), undefined, undefined, { ...b, s4: { ...b.s4, durMin: 235 } })); // durata non a 10
+    await ko(writeSchedule(dbOf(U.s1), undefined, undefined, { ...b, s4: { ...b.s4, costEur: 5 } })); // campo extra
+    await ko(writeSchedule(dbOf(U.s1), undefined, undefined, { ...b, s4: { ...b.s4, startCell: { lat: 1, lng: 1 } } }));
+    await ko(writeSchedule(dbOf(U.s1), undefined, undefined, { ...b, s5: b.s1 }));
+  });
+  test('basis modificata fuori da uno scambio approvato: negata', async () => {
+    await seedFull({ shifts: futureShifts(), basis: basisData() });
+    await ko(updateDoc(T(dbOf(U.s1), 'schedule', 'result'), { basis: newBasis() }));
+  });
+});
+
+describe('proposta di scambio dei turni (reschedule/proposal)', () => {
+  test('crea la proposta un membro dopo la pianificazione e prima del sabato A; la leggono i membri, non gli estranei', async () => {
+    await seedFull({ shifts: futureShifts(), basis: basisData() });
+    await ok(propose(dbOf(U.s3)));
+    await ok(getDoc(T(dbOf(U.s1), 'reschedule', 'proposal')));
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'reschedule', 'proposal')));
+    await ko(propose(dbOf('uid-estraneo'), proposalData(basisData({ s2: { durMin: 220 } }))));
+  });
+  test('proposta con voti già dentro, campi extra, basis malformata o senza at: negata', async () => {
+    await seedFull({ shifts: futureShifts(), basis: basisData() });
+    await ko(propose(dbOf(U.s1), proposalData(undefined, { votes: ['s1'] })));
+    await ko(propose(dbOf(U.s1), proposalData(undefined, { applied: true })));
+    await ko(propose(dbOf(U.s1), proposalData({ s1: coreOf('s1') })));
+    await ko(propose(dbOf(U.s1), proposalData(undefined, { gain: 'tanto' })));
+    await ko(propose(dbOf(U.s1), { ...proposalData(), at: Timestamp.now() }));
+  });
+  test('prima della pianificazione o dopo l\'inizio del sabato A: negata', async () => {
+    await seedFull({ shifts: futureShifts(), noSlots: true });
+    await ko(propose(dbOf(U.s1)));
+    await env.clearFirestore();
+    await seedFull({ basis: basisData() }); // satA è già iniziato
+    await ko(propose(dbOf(U.s1)));
+  });
+  test('ognuno aggiunge e toglie solo il proprio posto', async () => {
+    await seedFull({ shifts: futureShifts(), basis: basisData(), proposal: { basis: newBasis(), votes: ['s2'] } });
+    await ok(swapVote(dbOf(U.s1), 's1'));
+    await ko(swapVote(dbOf(U.s1), 's3')); // il voto di un altro posto
+    await ko(updateDoc(T(dbOf(U.s1), 'reschedule', 'proposal'), { votes: ['s1', 's2', 's3'] })); // due posti alla volta
+    await ko(updateDoc(T(dbOf(U.s1), 'reschedule', 'proposal'), { votes: ['s1', 's1', 's2'] })); // doppione
+    await ko(swapVote(dbOf(U.s1), 's2', false)); // togliere il voto di un altro
+    await ok(swapVote(dbOf(U.s1), 's1', false));
+    await ko(swapVote(dbOf('uid-estraneo'), 's1'));
+    await ko(updateDoc(T(dbOf(U.s1), 'reschedule', 'proposal'), { votes: ['s1', 's2'], gain: 999 })); // altri campi con il voto
+  });
+  test('dopo la scadenza o a proposta applicata il voto è negato', async () => {
+    await seedFull({ basis: basisData(), proposal: { basis: newBasis(), votes: [] } }); // satA già iniziato
+    await ko(swapVote(dbOf(U.s1), 's1'));
+    await env.clearFirestore();
+    await seedFull({ shifts: futureShifts(), basis: basisData(), proposal: { basis: newBasis(), votes: ['s2'], applied: true } });
+    await ko(swapVote(dbOf(U.s1), 's1'));
+  });
+  test('sostituzione di una proposta superata: nuova basis e voti azzerati; con la stessa basis negata', async () => {
+    await seedFull({ shifts: futureShifts(), basis: basisData(), proposal: { basis: newBasis(), votes: ['s1', 's2'] } });
+    await ko(propose(dbOf(U.s3), proposalData(newBasis()))); // stessa fotografia: non si azzerano i voti
+    await ko(propose(dbOf(U.s3), proposalData(basisData({ s3: { durMin: 210 } }), { votes: ['s1'] }))); // voti non azzerati
+    await ok(propose(dbOf(U.s3), proposalData(basisData({ s3: { durMin: 210 } }))));
+    await ok(swapVote(dbOf(U.s4), 's4'));
+  });
+  test('una proposta già applicata si sostituisce con una nuova basis', async () => {
+    await seedFull({ shifts: futureShifts(), basis: newBasis(), proposal: { basis: newBasis(), votes: ALL, applied: true } });
+    await ok(propose(dbOf(U.s2), proposalData(basisData({ s4: { durMin: 220 } }))));
+  });
+  test('proposta: delete negata', async () => {
+    await seedFull({ shifts: futureShifts(), basis: basisData(), proposal: { basis: newBasis(), votes: [] } });
+    await ko(deleteDoc(T(dbOf(U.s1), 'reschedule', 'proposal')));
+  });
+});
+
+describe('scambio dei turni: slot e schedule/result', () => {
+  const seedVoted = (votes = ALL, extra = {}) => seedFull({ shifts: futureShifts(), basis: basisData(), proposal: { basis: newBasis(), votes, ...extra } });
+  test('con 4 voti e prima del sabato A: il batch aggiorna 4 slot, basis e applied', async () => {
+    await seedVoted();
+    await ok(applySwap(dbOf(U.s4)));
+    const d = dbOf(U.s2);
+    assert.equal((await getDoc(T(d, 'slot', 's2'))).data().shift, 'satA');
+    assert.equal((await getDoc(T(dbOf(U.s1), 'reschedule', 'proposal'))).data().applied, true);
+  });
+  test('con 3 voti: negato', async () => {
+    await seedVoted(['s1', 's2', 's3']);
+    await ko(applySwap(dbOf(U.s1)));
+  });
+  test('dopo l\'inizio del sabato A: negato anche con 4 voti', async () => {
+    await seedFull({ basis: basisData(), proposal: { basis: newBasis(), votes: ALL } });
+    await ko(applySwap(dbOf(U.s1)));
+  });
+  test('slot cambiati senza il batch completo (senza proposta applicata, o solo uno slot): negato', async () => {
+    await seedVoted();
+    const db = dbOf(U.s1);
+    await ko(updateDoc(T(db, 'slot', 's1'), { shift: 'sunB' }));
+    const b = writeBatch(db);
+    for (const s of SEATS) b.update(T(db, 'slot', s), { shift: NEW_SLOT[s] });
+    await ko(b.commit()); // manca applied sulla proposta
+    await ko(applySwap(db, { applied: false }));
+  });
+  test('turni che non sono una permutazione, o basis diversa dalla proposta: negato', async () => {
+    await seedVoted();
+    await ko(applySwap(dbOf(U.s1), { slots: { s1: 'satA', s2: 'satA', s3: 'sunA', s4: 'sunB' } }));
+    await ko(applySwap(dbOf(U.s1), { basis: basisData({ s2: { durMin: 220 } }) }));
+    await ko(applySwap(dbOf('uid-estraneo')));
+  });
+  test('proposta già applicata: un secondo batch è negato', async () => {
+    await seedVoted();
+    await ok(applySwap(dbOf(U.s1)));
+    await ko(applySwap(dbOf(U.s2)));
+  });
+  test('dopo lo scambio il turno nuovo resta privato fino all\'inizio del turno', async () => {
+    await seedVoted();
+    await ok(applySwap(dbOf(U.s1)));
+    await ko(getDoc(T(dbOf(U.s1), 'slot', 's2'))); // il sabato A non è iniziato: nessuno legge il turno altrui
+    await ok(getDoc(T(dbOf(U.s2), 'slot', 's2')));
+  });
+  test('il nuovo A del sabato aggiorna il passaggio di consegne, il nuovo B non può', async () => {
+    await seedVoted();
+    await ok(applySwap(dbOf(U.s1))); // s2 ora ha satA, s1 satB
+    const h = { ...handoffsData().sat, label: 'Prova 2', at: serverTimestamp() };
+    await ok(setDoc(T(dbOf(U.s2), 'handoffs', 'sat'), h));
+    await ko(setDoc(T(dbOf(U.s1), 'handoffs', 'sat'), h));
+    await ok(getDoc(T(dbOf(U.s1), 'handoffs', 'sat')));
+    await ko(getDoc(T(dbOf(U.s2), 'handoffs', 'sat')));
+  });
+  test('il batch che applica lo scambio riscrive anche i due passaggi di consegne', async () => {
+    await seedVoted();
+    await ok(applySwap(dbOf(U.s4), { handoffs: handoffsData() }));
+    assert.equal((await getDoc(T(dbOf(U.s1), 'handoffs', 'sat'))).data().label, 'Nuovo'); // s1 ha ora il turno B del sabato
+  });
+  test('passaggi di consegne scritti nel batch ma non validi, o senza scambio applicato: negato', async () => {
+    await seedVoted();
+    const h = handoffsData();
+    await ko(applySwap(dbOf(U.s4), { handoffs: { ...h, sat: { ...h.sat, km: 23 } } }));
+    const db = dbOf(U.s4); // da solo (nessuno scambio nello stesso batch)
+    await ko(setDoc(T(db, 'handoffs', 'sat'), { ...h.sat, label: 'x', at: serverTimestamp() }));
+  });
+  test('passaggi di consegne con 3 voti: negato', async () => {
+    await seedVoted(['s1', 's2', 's3']);
+    await ko(applySwap(dbOf(U.s4), { handoffs: handoffsData() }));
   });
 });

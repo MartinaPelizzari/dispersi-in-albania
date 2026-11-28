@@ -4,7 +4,7 @@
 import { CONFIG } from './config.js';
 import { demoKeysToClear, DEMO_VERSION_KEY, localKey } from './keys.js';
 import { now } from './clock.js';
-import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canAccessChat, validChat, canReadAlts, canWriteAlts, validAlts, canVoteMeal, validMealOptions, pinHash, fail, SEATS } from './logic.js';
+import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canAccessChat, validChat, canReadAlts, canWriteAlts, validAlts, canVoteMeal, validMealOptions, validStop, canVoteSwap, canApplySwap, withVote, sameBasis, scheduleShifts, pinHash, fail, SEATS } from './logic.js';
 
 // Versione del formato dei dati demo: se cambia, lo stato vecchio (con tutte le assegnazioni in chiaro) viene svuotato.
 const VERSION = '5';
@@ -80,7 +80,7 @@ export default {
       for (const day of ['sat', 'sun']) if (canReadHandoff({ viewer: seat, day, slots: t.slots })) handoffs[day] = t.handoffs[day] || null;
       cb({
         trip: t.trip, seats: t.seats, drawn: !!t.draw, mine: (seat && t.assign?.[seat]) || null,
-        summaries: t.summary, scheduled: !!t.sched, slot: (seat && t.slots?.[seat]) || null, handoffs,
+        summaries: t.summary, scheduled: !!t.sched, basis: t.sched?.basis || null, proposal: t.reschedule || null, slot: (seat && t.slots?.[seat]) || null, handoffs,
       });
     };
     window.addEventListener('dispersi-demo', emit);
@@ -98,12 +98,40 @@ export default {
     write(code, t);
   },
 
-  async writeSchedule(code, { slots, handoffs }) {
+  async writeSchedule(code, { slots, handoffs, basis }) {
     const t = need(code);
     if (t.sched) return;
     t.slots = slots;
     t.handoffs = Object.fromEntries(Object.entries(handoffs).map(([d, h]) => [d, { ...h, at: now().toISOString() }]));
-    t.sched = { at: now().toISOString(), done: true };
+    t.sched = { at: now().toISOString(), done: true, ...(basis ? { basis } : {}) };
+    write(code, t);
+  },
+
+  // Scambio dei turni: stesse condizioni delle regole su reschedule/proposal, slot e schedule/result
+  async proposeSwap(code, p) {
+    const t = need(code);
+    if (!t.sched || now() >= new Date(t.trip.shifts.satA.start)) throw fail('denied', 'Non si può più proporre uno scambio.');
+    if (t.reschedule && sameBasis(t.reschedule.basis, p.basis)) throw fail('denied', 'La proposta c\'è già.');
+    t.reschedule = { basis: p.basis, gain: p.gain, driveSaved: p.driveSaved, overSaved: p.overSaved, votes: [], at: now().toISOString() };
+    write(code, t);
+  },
+
+  async voteSwap(code, seat, on, basis) {
+    const t = need(code);
+    if (!t.reschedule || !sameBasis(t.reschedule.basis, basis)) throw fail('changed', 'La proposta è cambiata: rivedila e vota di nuovo.');
+    if (!canVoteSwap({ viewer: seat, proposal: t.reschedule, now: now(), deadline: t.trip.shifts.satA.start })) throw fail('denied', 'Non puoi più votare: la proposta è cambiata o è scaduta.');
+    t.reschedule.votes = withVote(t.reschedule.votes, seat, on);
+    write(code, t);
+  },
+
+  async applySwap(code, proposal, handoffs) {
+    const t = need(code);
+    const p = t.reschedule;
+    if (!canApplySwap({ viewer: 'demo', proposal: p, now: now(), deadline: t.trip.shifts.satA.start }) || !sameBasis(p.basis, proposal.basis)) throw fail('denied', 'Lo scambio non è più applicabile.');
+    t.slots = scheduleShifts(p.basis).slots;
+    t.sched = { ...t.sched, basis: p.basis };
+    p.applied = true;
+    for (const day of ['sat', 'sun']) if (handoffs?.[day]) t.handoffs[day] = { ...handoffs[day], at: now().toISOString() };
     write(code, t);
   },
 
@@ -144,6 +172,7 @@ export default {
     const t = need(code);
     const sh = t.slots?.[seat]?.shift;
     if (sh && now() >= new Date(t.trip.shifts[sh].end)) throw fail('closed', 'Il turno è finito: il piano non si può più modificare.');
+    if (!Array.isArray(stops) || stops.length > 12 || !stops.every(validStop)) throw fail('invalid', 'Le tappe non sono valide: il costo di ogni tappa va da 0 a 500 euro.');
     t.plans[seat] = { stops, updatedAt: now().toISOString() };
     write(code, t);
   },

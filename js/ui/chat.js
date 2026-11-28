@@ -2,7 +2,7 @@
 import { CONFIG } from '../config.js';
 import { chat, generatePlan, explainAiError } from '../ai.js';
 import { classify, ZONES } from '../zone.js';
-import { TAG_LABELS } from '../logic.js';
+import { TAG_LABELS, stopCost } from '../logic.js';
 import { h, clear, levelBadge, icon } from './dom.js';
 import { PROPOSAL_KEY, ALT_PROPOSAL_KEY } from './editor.js';
 import { localKey } from '../keys.js';
@@ -103,7 +103,7 @@ export function mount(root, ctx) {
   const stopRow = (s, c, n) => h('li', { class: 'tl-item' },
     h('span', { class: 'tl-time' }, s.dur ? `${s.dur}'` : ''),
     h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
-    h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, s.name), levelBadge(c)), s.tag ? h('p', { class: 'tl-clock' }, TAG_LABELS[s.tag] || '') : null, s.note ? h('p', { class: 'tl-note' }, s.note) : null));
+    h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, s.name), levelBadge(c)), s.tag || stopCost(s) ? h('p', { class: 'tl-clock' }, [s.tag ? TAG_LABELS[s.tag] || '' : '', stopCost(s) ? `${s.tag ? ' · ' : ''}circa ${stopCost(s)} € a persona` : ''].join('')) : null, s.note ? h('p', { class: 'tl-note' }, s.note) : null));
 
   // variant: undefined (piano principale), 'rain' (piano B per la pioggia) o 'short' (alternativa più corta)
   async function makePlan(variant) {

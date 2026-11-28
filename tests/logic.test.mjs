@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { A_START, A_END, B_START, B_END, drawAssignments, canReadAssign, canReadPlan, canReadSlot, canReadSummary, canReadHandoff, validAssignments, validSlots, scheduleShifts, scheduleCost, planTimeline, planSummary, durationWarnings, cellOf, cellPoint, roundHandoff, checkConstraints, windowWarnings, pinHash, SEATS, shiftDay, LIMIT_A, LIMIT_B, EVENING_FROM, TAGS, MEAL_IDS, mealAuthorShift, mealOpenShift, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, tallyMeal, mealDistanceWarning, estDrive, canAccessChat, validChat } from '../js/logic.js';
+import { A_START, A_END, B_START, B_END, drawAssignments, canReadAssign, canReadPlan, canReadSlot, canReadSummary, canReadHandoff, validAssignments, validSlots, scheduleShifts, scheduleCost, planTimeline, planSummary, durationWarnings, cellOf, cellPoint, roundHandoff, checkConstraints, windowWarnings, pinHash, SEATS, shiftDay, LIMIT_A, LIMIT_B, EVENING_FROM, TAGS, MEAL_IDS, mealAuthorShift, mealOpenShift, canReadMeal, canWriteMeal, canVoteMeal, validMealOptions, tallyMeal, mealDistanceWarning, estDrive, canAccessChat, validChat, bestOrder, judgePlan, scheduleBreakdown, swapProposal, basisOf, sameBasis, SWAP_GAIN_MIN, validCost, stopCost, planCost, toCost, tripCost, canVoteSwap, canApplySwap, withVote, IDEAL_MAX } from '../js/logic.js';
 import { demoKeysToClear, prefixOf } from '../js/keys.js';
 import { CONFIG } from '../js/config.js';
 
@@ -129,7 +129,8 @@ test('planSummary: celle intere, durata a 10, minuti per etichetta, un vecchio t
   assert.equal(r.lightMin, 60);
   assert.equal(r.eveningMin, 30);
   assert.equal('hasMeal' in r, false);
-  assert.deepEqual(Object.keys(r).sort(), ['durMin', 'endCell', 'eveningMin', 'lightMin', 'startCell']);
+  assert.deepEqual(Object.keys(r).sort(), ['costEur', 'durMin', 'endCell', 'eveningMin', 'lightMin', 'startCell']);
+  assert.equal(r.costEur, 0); // nessuna tappa con costo
 });
 
 test('durationWarnings: viaggi compresi, ideale 3-3,5 ore, oltre 4 ore nessun turno', () => {
@@ -415,4 +416,181 @@ test('alternative: rendere principale scambia, il vecchio principale prende il p
 test('alternative: describeAlts riassume titoli e numero di tappe', () => {
   assert.equal(describeAlts([]), '');
   assert.equal(describeAlts([{ title: 'Se piove', stops: [stop('A'), stop('B')] }, { title: 'Corta', stops: [stop('C')] }]), '"Se piove" (2 tappe); "Corta" (1 tappa)');
+});
+
+
+// ---------- Costo delle tappe ----------
+test('costo delle tappe: intero 0-500 facoltativo, somma nel riassunto, validazione nelle alternative', () => {
+  assert.equal(validCost(undefined), true);
+  assert.equal(validCost(0), true);
+  assert.equal(validCost(500), true);
+  for (const bad of [-1, 501, 2.5, '5', null, NaN]) assert.equal(validCost(bad), false, String(bad));
+  assert.equal(stopCost({ cost: 12 }), 12);
+  assert.equal(stopCost({}), 0);
+  assert.equal(stopCost({ cost: 'x' }), 0);
+  assert.equal(planCost([{ cost: 5 }, {}, { cost: 20 }]), 25);
+  assert.equal(toCost('7,4'.replace(',', '.')), 7);
+  assert.equal(toCost(9999), 500);
+  assert.equal(toCost(-3), 0);
+  assert.equal(toCost(''), 0);
+  const stop = (o = {}) => ({ name: 'Kruja', lat: 41.5, lng: 19.8, dur: 60, ...o });
+  assert.equal(planSummary([stop({ cost: 10 }), stop({ cost: 5 })], [10]).costEur, 15);
+  assert.equal(validAlts([{ title: 'A', stops: [stop({ cost: 30 })] }]), true);
+  assert.equal(validAlts([{ title: 'A', stops: [stop()] }]), true); // vecchie tappe senza cost
+  assert.equal(validAlts([{ title: 'A', stops: [stop({ cost: 501 })] }]), false);
+  assert.equal(validAlts([{ title: 'A', stops: [stop({ cost: 1.5 })] }]), false);
+});
+
+test('tripCost: somma dei costEur dei riassunti, vecchi riassunti senza costEur contano 0, dice su quanti piani', () => {
+  assert.deepEqual(tripCost({ s1: summ({ costEur: 20 }), s2: summ({ costEur: 5 }), s3: summ() }), { total: 25, plans: 3 });
+  assert.deepEqual(tripCost({}), { total: 0, plans: 0 });
+  assert.deepEqual(tripCost(undefined), { total: 0, plans: 0 });
+});
+
+// ---------- Riordina le tappe ----------
+const P = (lat, lng, o = {}) => ({ name: `${lat},${lng}`, lat, lng, dur: 30, tag: '', ...o });
+
+test('bestOrder: ordine già migliore, nessun guadagno', () => {
+  const stops = [P(41.40, 19.82), P(41.50, 19.82), P(41.60, 19.82)]; // in fila verso nord
+  const r = bestOrder(stops, CONFIG.center, A_START);
+  assert.deepEqual(r.order, [0, 1, 2]);
+  assert.equal(r.gainMin, 0);
+  assert.equal(r.driveMin, r.baseDriveMin);
+});
+
+test('bestOrder: sistema un ordine a zig-zag e il guadagno è quello della guida risparmiata', () => {
+  const a = P(41.40, 19.82); const b = P(41.50, 19.82); const c = P(41.60, 19.82);
+  const r = bestOrder([c, a, b], CONFIG.center, A_START);
+  const drive = (list) => list.reduce((t, x, i) => t + estDrive(i ? list[i - 1] : CONFIG.center, x), 0) + estDrive(list.at(-1), CONFIG.center);
+  assert.equal(r.driveMin, drive([a, b, c])); // andata e ritorno: [a,b,c] e [c,b,a] costano uguale, vale il primo trovato
+  assert.equal(r.baseDriveMin, drive([c, a, b]));
+  assert.ok(r.gainMin >= 5);
+});
+
+test('bestOrder: la luce dopo il tramonto pesa, la sera presto pesa: a parità di guida vince l\'ordine giusto', () => {
+  // due tappe alla stessa distanza da Tirana ma in direzioni opposte, partenza alle 15:30
+  const luce = P(41.40, 19.60, { tag: 'luce', dur: 60 });
+  const sera = P(41.25, 20.03, { tag: 'sera', dur: 60 });
+  const neutro = P(41.33, 19.82, { dur: 30 });
+  const r1 = bestOrder([sera, luce, neutro], CONFIG.center, 15 * 60 + 30);
+  const names = r1.order.map((i) => [sera, luce, neutro][i].tag);
+  assert.ok(names.indexOf('luce') < names.indexOf('sera'), names.join()); // la luce prima, la sera dopo
+});
+
+test('bestOrder: tappe 0 e 1, e oltre 8 tappe (vicino più vicino + 2-opt) non peggiora e dà una permutazione', () => {
+  assert.deepEqual(bestOrder([], CONFIG.center, A_START), { order: [], driveMin: 0, gainMin: 0, baseDriveMin: 0 });
+  assert.deepEqual(bestOrder([P(41.4, 19.8)], CONFIG.center, A_START).order, [0]);
+  const line = Array.from({ length: 10 }, (_, i) => P(41.35 + i * 0.03, 19.82));
+  const shuffled = [5, 0, 9, 3, 7, 1, 8, 2, 6, 4].map((i) => line[i]);
+  const r = bestOrder(shuffled, CONFIG.center, A_START);
+  assert.deepEqual([...r.order].sort((x, y) => x - y), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.ok(r.driveMin <= r.baseDriveMin && r.gainMin > 0);
+  const same = bestOrder(line, CONFIG.center, A_START); // già in fila: al più si guadagna qualche minuto di arrotondamento nel rientro
+  assert.ok(same.gainMin < 5, `guadagno ${same.gainMin}`);
+});
+
+// ---------- Giudizio rispetto al turno ----------
+test('judgePlan: rosso se sfora il turno, giallo con avvisi di luce, sera o durata, verde altrimenti', () => {
+  const tl = (arr, end) => ({ items: arr.map(([arrive, depart]) => ({ arrive, depart })), end });
+  const a = [{ name: 'Rovine', tag: 'luce' }];
+  const rosso = judgePlan({ part: 'A', stops: a, timeline: tl([[600, 700]], A_END + 25), backMin: 30 });
+  assert.equal(rosso.level, 'rosso');
+  assert.equal(rosso.reason, 'Sfori le 13:00 di 25 minuti');
+  const lontano = judgePlan({ part: 'A', stops: [{ name: 'X', tag: '' }], timeline: tl([[600, 700]], 12 * 60), backMin: 90 });
+  assert.equal(lontano.level, 'rosso');
+  const giallo = judgePlan({ part: 'B', stops: a, timeline: tl([[16 * 60 + 20, 17 * 60]], 17 * 60), backMin: 60 });
+  assert.equal(giallo.level, 'giallo');
+  assert.equal(giallo.reason, 'La tappa Rovine ha bisogno di luce ma ne riparti alle 17:00');
+  const sera = judgePlan({ part: 'B', stops: [{ name: 'Bar', tag: 'sera' }], timeline: tl([[15 * 60 + 30, 16 * 60]], 16 * 60), backMin: 20 });
+  assert.equal(sera.level, 'giallo');
+  assert.match(sera.reason, /meglio di sera ma arrivi alle 15:30/);
+  const lungo = judgePlan({ part: 'A', stops: [{ name: 'X', tag: '' }], timeline: tl([[560, 700]], A_START + IDEAL_MAX + 10), backMin: 20 });
+  assert.equal(lungo.level, 'giallo');
+  assert.match(lungo.reason, /oltre le 3 h 30 ideali/);
+  const verde = judgePlan({ part: 'A', stops: [{ name: 'X', tag: '' }], timeline: tl([[560, 700]], 12 * 60), backMin: 20 });
+  assert.equal(verde.level, 'verde');
+  assert.deepEqual(verde.reasons, []);
+});
+
+// ---------- Scomposizione del costo dei turni e proposta di scambio ----------
+test('scheduleBreakdown: scheduleCost resta la somma dei termini, uguale a prima', () => {
+  const far = summ({ durMin: 240, lightMin: 120, startCell: cell(40.9, 19.9), endCell: cell(41.5, 19.6) });
+  const map = { satA: far, satB: summ({ eveningMin: 100 }), sunA: summ({ durMin: 150 }), sunB: far };
+  const b = scheduleBreakdown(map);
+  assert.equal(b.cost, scheduleCost(map));
+  assert.ok(Math.abs(b.cost - (b.driveMin + 100 * b.overMin + b.penalty)) < 1e-9);
+  assert.ok(b.driveMin > 0 && b.overMin > 0 && b.penalty > 0);
+  // con tutti uguali e vicini non c'è nessuno sforamento né penalità
+  const calm = scheduleBreakdown({ satA: summ({ durMin: 150 }), satB: summ({ durMin: 150 }), sunA: summ({ durMin: 150 }), sunB: summ({ durMin: 150 }) });
+  assert.equal(calm.overMin, 0);
+  assert.equal(calm.penalty, 0);
+});
+
+const DEADLINE = CONFIG.shifts.satA.start;
+const BEFORE = '2026-12-01T10:00:00+01:00';
+const slotsOf = (sm) => scheduleShifts(sm).slots;
+const perm = (slots) => SEATS.map((x) => slots[x].shift).join();
+
+test('swapProposal: miglioramento sopra soglia, con nuova fotografia e numeri positivi', () => {
+  const basis = neutral();
+  const now = neutral();
+  now.s4 = summ({ durMin: 240, lightMin: 240 }); // adesso ha un piano tutto "serve luce": il pomeriggio non va
+  assert.equal(perm(slotsOf(basis)), 'satA,satB,sunA,sunB');
+  const r = swapProposal({ basis, summaries: now, now: BEFORE, deadline: DEADLINE });
+  assert.ok(r, 'proposta attesa');
+  assert.ok(r.gain >= SWAP_GAIN_MIN);
+  assert.ok(Number.isInteger(r.overSaved) && Number.isInteger(r.driveSaved) && Number.isInteger(r.gain)); // guida e sforamenti possono anche peggiorare di poco: conta il costo totale
+  assert.deepEqual(r.basis, basisOf(now));
+  assert.notEqual(perm(slotsOf(r.basis)), perm(slotsOf(basis))); // l'assegnazione dalla nuova fotografia è diversa
+  assert.equal(r.basis.s4.costEur, undefined); // la fotografia ha solo i campi dei turni
+  assert.equal(sameBasis(r.basis, now), true);
+});
+
+test('swapProposal: sotto soglia, nessuna proposta', () => {
+  const now = neutral();
+  now.s1 = summ({ eveningMin: 10 }); // piccola penalità: meglio altrove, ma di poco
+  assert.notEqual(perm(slotsOf(now)), perm(slotsOf(neutral())));
+  const cur = scheduleBreakdown({ satA: now.s1, satB: now.s2, sunA: now.s3, sunB: now.s4 }).cost;
+  assert.ok(cur - scheduleShifts(now).cost < SWAP_GAIN_MIN);
+  assert.equal(swapProposal({ basis: neutral(), summaries: now, now: BEFORE, deadline: DEADLINE }), null);
+});
+
+test('swapProposal: stessa assegnazione, dopo la scadenza e basis mancante o incompleta', () => {
+  const now = neutral();
+  now.s4 = summ({ durMin: 240, lightMin: 240 });
+  assert.equal(swapProposal({ basis: now, summaries: now, now: BEFORE, deadline: DEADLINE }), null); // la fotografia è già quella
+  assert.equal(swapProposal({ basis: neutral(), summaries: now, now: DEADLINE, deadline: DEADLINE }), null); // dal momento dell'inizio
+  assert.equal(swapProposal({ basis: neutral(), summaries: now, now: '2026-12-05T08:59:00+01:00', deadline: DEADLINE }) !== null, true);
+  assert.equal(swapProposal({ basis: neutral(), summaries: now, now: '2026-12-05T09:01:00+01:00', deadline: DEADLINE }), null);
+  assert.equal(swapProposal({ basis: undefined, summaries: now, now: BEFORE, deadline: DEADLINE }), null);
+  assert.equal(swapProposal({ basis: null, summaries: now, now: BEFORE, deadline: DEADLINE }), null);
+  assert.equal(swapProposal({ basis: { s1: summ() }, summaries: now, now: BEFORE, deadline: DEADLINE }), null);
+  assert.equal(swapProposal({ basis: neutral(), summaries: { s1: summ() }, now: BEFORE, deadline: DEADLINE }), null);
+});
+
+test('scambio dei turni: voti del proprio posto, applicazione solo con 4 sì e prima della scadenza', () => {
+  const pr = { basis: neutral(), votes: ['s1', 's2', 's3', 's4'] };
+  assert.equal(withVote(['s1'], 's2', true).join(), 's1,s2');
+  assert.equal(withVote(['s1', 's2'], 's2', true).join(), 's1,s2'); // nessun doppione
+  assert.equal(withVote(['s1', 's2'], 's1', false).join(), 's2');
+  assert.equal(canApplySwap({ viewer: 's1', proposal: pr, now: BEFORE, deadline: DEADLINE }), true);
+  assert.equal(canApplySwap({ viewer: 's1', proposal: { ...pr, votes: ['s1', 's2', 's3'] }, now: BEFORE, deadline: DEADLINE }), false);
+  assert.equal(canApplySwap({ viewer: 's1', proposal: pr, now: DEADLINE, deadline: DEADLINE }), false);
+  assert.equal(canApplySwap({ viewer: 's1', proposal: { ...pr, applied: true }, now: BEFORE, deadline: DEADLINE }), false);
+  assert.equal(canVoteSwap({ viewer: 's1', proposal: { ...pr, applied: true }, now: BEFORE, deadline: DEADLINE }), false);
+  assert.equal(canVoteSwap({ viewer: 's1', proposal: pr, now: BEFORE, deadline: DEADLINE }), true);
+});
+
+test('bestOrder: conta il rientro a Tirana e, per il turno A, penalizza il finire oltre handoffMaxMin', () => {
+  // due tappe: una vicina a Tirana e una lontana (oltre 60 minuti di guida); finire sulla lontana costa il rientro
+  const near = P(41.36, 19.82, { dur: 60 });
+  const far = P(41.85, 19.82, { dur: 60 });
+  assert.ok(estDrive(far, CONFIG.center) > CONFIG.handoffMaxMin);
+  const withBack = bestOrder([far, near], CONFIG.center, A_START);
+  assert.equal(withBack.gainMin, 0); // andata e ritorno costano uguale senza vincolo di turno
+  const rA = bestOrder([near, far], CONFIG.center, A_START, estDrive, { part: 'A' });
+  assert.deepEqual(rA.order, [1, 0]); // per A si finisce vicino a Tirana
+  const rB = bestOrder([near, far], CONFIG.center, B_START, estDrive, { part: 'B' });
+  assert.equal(rB.gainMin, 0); // il turno B non ha la penalità del rientro
+  assert.ok(rA.gainMin > 1000 && rA.driveMin === rA.baseDriveMin); // stessa guida, ma finisce vicino a Tirana
 });

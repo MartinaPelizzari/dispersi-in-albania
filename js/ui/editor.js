@@ -6,7 +6,7 @@ import { localKey } from '../keys.js';
 import { now } from '../clock.js';
 import {
   shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, planTimeline, planSummary, durationWarnings, fmtDur,
-  cellPoint, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, A_START, B_START, A_END, B_END,
+  cellPoint, planCost, toCost, STOP_COST_MAX, bestOrder, judgePlan, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, A_START, B_START, A_END, B_END,
 } from '../logic.js';
 import { ZONES, classify, haversine } from '../zone.js';
 import { placesOf } from '../places.js';
@@ -39,6 +39,8 @@ export function mount(root, ctx) {
   let modeKey = '';
   let lunch = null; // pranzo vincitore del giorno, se il turno è B e le proposte sono visibili
   let watcher = null;
+  let verdicts = [];   // giudizio per scheda (0 = principale, n = alternativa n): { level, reason }, solo a turno noto
+  let verdictSeq = 0;
 
   // ---------- Modo corrente (dipende dallo stato condiviso) ----------
   const mode = () => {
@@ -73,12 +75,13 @@ export function mount(root, ctx) {
   const mapBox = h('div', { class: 'map map--sm', role: 'img', 'aria-label': 'Mappa delle tue tappe' });
   const title = h('h1', { tabindex: '-1' }, 'Le tue tappe');
   const subtitle = h('span', { class: 'eyebrow' });
+  const verdictBox = h('p', { class: 'verdict-line', role: 'status' });
   // Bozza locale: le modifiche non salvate sopravvivono a chiusura o ricarica (anche per un aggiornamento dell'app).
   // Resta sul telefono e non tocca plans/{s}: così non cambia lo stato "pronto" né il riassunto condiviso.
   // Il piano principale e le alternative hanno bozze separate (chiavi per modalità, come il resto).
   const draftKey = localKey(`draft:plan:${ctx.code}:${ctx.seat}`);
   const altsDraftKey = localKey(`draft:alts:${ctx.code}:${ctx.seat}`);
-  const plainStop = (s) => ({ name: s.name, lat: s.lat, lng: s.lng, dur: s.dur, tag: s.tag, note: s.note, check: s.check });
+  const plainStop = (s) => ({ name: s.name, lat: s.lat, lng: s.lng, dur: s.dur, tag: s.tag, note: s.note, check: s.check, ...(s.cost > 0 ? { cost: toCost(s.cost) } : {}) });
   const plainOf = (list) => list.map(plainStop);
   const plain = () => plainOf(stops);
   const altsPlain = () => alts.map((a) => ({ title: a.title.trim() || a.title, stops: plainOf(a.stops) }));
@@ -183,7 +186,12 @@ export function mount(root, ctx) {
             t ? h('span', { class: 'tl-clock' }, `Arrivo ${fmtHM(Math.round(t.arrive))} · parti ${fmtHM(Math.round(t.depart))}`) : null,
             h('div', { class: 'stop-fields' },
               select(`d${i}`, `Durata della sosta a ${s.name}`, DURATIONS.map((d) => [d, `${d} min`]), s.dur, m.locked, (e) => { s.dur = Number(e.target.value); changed(); }),
-              select(`g${i}`, `Etichetta di ${s.name}`, [['', 'Nessuna etichetta'], ...TAGS.map((g) => [g, TAG_LABELS[g]])], s.tag, m.locked, (e) => { s.tag = e.target.value; changed(); })),
+              select(`g${i}`, `Etichetta di ${s.name}`, [['', 'Nessuna etichetta'], ...TAGS.map((g) => [g, TAG_LABELS[g]])], s.tag, m.locked, (e) => { s.tag = e.target.value; changed(); }),
+              h('label', { for: `c${i}`, class: 'sr' }, `Costo di ${s.name}, in euro a persona (facoltativo)`),
+              h('span', { class: 'cost-field' },
+                h('input', { id: `c${i}`, type: 'number', inputmode: 'numeric', min: 0, max: STOP_COST_MAX, step: 1, value: s.cost > 0 ? s.cost : '', placeholder: '0', disabled: m.locked,
+                  onchange: (e) => { const v = toCost(e.target.value); if (v > 0) s.cost = v; else delete s.cost; e.target.value = v > 0 ? v : ''; changed(); } }),
+                h('span', { class: 'hint', 'aria-hidden': 'true' }, '€ a persona'))),
             h('label', { for: `o${i}`, class: 'sr' }, `Note su ${s.name}`),
             h('input', { id: `o${i}`, class: 'input--quiet', type: 'text', value: s.note, disabled: m.locked, placeholder: 'Note (cosa vedere, cosa fare...)', onchange: (e) => { s.note = e.target.value; setDirty(true); } }),
             m.locked ? null : h('div', { class: 'row between' },
@@ -195,6 +203,7 @@ export function mount(root, ctx) {
         return li;
       });
       listBox.append(h('ol', { class: 'timeline timeline--edit', 'data-zone': zone }, marker('House', first), items, marker('Car', last)));
+      if (!m.locked && stops.length >= 2) listBox.append(h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: reorder }, icon('Route', { size: 16 }), 'Riordina le tappe'));
       if (fresh) { fresh.querySelector('select').focus(); focusStop = null; }
     }
     drawMap();
@@ -259,6 +268,7 @@ export function mount(root, ctx) {
   async function evaluate() {
     const seq = ++evalSeq;
     const m = mode();
+    refreshVerdicts();
     const out = [h('h2', null, 'Durata e vincoli')];
     if (!stops.length) {
       timeline = null;
@@ -273,6 +283,10 @@ export function mount(root, ctx) {
     timeline = r.tl;
     const warnings = [];
     const soste = stops.reduce((a, s) => a + s.dur, 0);
+    const cost = planCost(stops);
+    out.push(h('p', { class: 'plan-cost' }, `Costo stimato: ${cost} € a persona`));
+    const cap = CONFIG.budgetMaxEur;
+    if (tab === 0 && typeof cap === 'number' && cost > cap / 4) warnings.push(`Da solo questo piano costa ${cost} € a persona, più di un quarto del tetto (${cap} € per i 4 piani insieme).`);
     out.push(h('p', null, `Durata stimata: ${fmtDur(r.summary.durMin)} (soste ${fmtDur(soste)}, guida tra le tappe ${fmtDur(r.between.reduce((a, b) => a + b, 0))})${r.approx ? ', tempi di guida stimati' : ''}.`));
     if (!m.scheduled) {
       const dw = durationWarnings(r.summary.durMin, r.appr.min);
@@ -286,7 +300,7 @@ export function mount(root, ctx) {
       warnings.push(...checkConstraints({ kind: m.part, endMin: end, driveMin: r.back.min }).warnings);
       stops.forEach((s, i) => {
         const t = r.tl.items[i];
-        if (s.tag === 'luce' && t.depart > SUNSET) warnings.push(`"${s.name}" richiede la luce del giorno ma ci arrivi verso le ${fmtHM(Math.round(t.arrive))}: il sole tramonta verso le 16:00.`);
+        if (s.tag === 'luce' && t.depart > SUNSET) warnings.push(`"${s.name}" richiede la luce del giorno ma ne riparti verso le ${fmtHM(Math.round(t.depart))}: il sole tramonta verso le 16:00.`);
         if (s.tag === 'sera' && t.arrive < EVENING_FROM) warnings.push(`"${s.name}" è meglio di sera ma ci arrivi verso le ${fmtHM(Math.round(t.arrive))}.`);
       });
     }
@@ -410,10 +424,73 @@ export function mount(root, ctx) {
     } catch (e) { note(`Non sono riuscito a cambiare il piano principale: ${e.message}`); }
   }
 
+  // ---------- Giudizio di ogni piano rispetto al proprio turno ----------
+  const VERDICT = { rosso: ['Non entra nel turno', 'Non entra'], giallo: ['Entra, con avvisi', 'Avvisi'], verde: ['Entra bene', 'Ok'] };
+  // Pallino colorato e testo: il colore non è l'unica informazione
+  const verdictPill = (v, short) => (v ? h('span', { class: 'verdict', 'data-level': v.level, title: v.reason }, h('i', { 'aria-hidden': 'true' }), VERDICT[v.level][short ? 1 : 0]) : null);
+  function renderVerdict() {
+    clear(verdictBox);
+    const m = mode();
+    if (!m.scheduled) { verdictBox.append('Da valutare quando conosci il turno.'); return; }
+    const v = verdicts[tab];
+    if (!v) { if (stops.length) verdictBox.append('Controllo il turno...'); return; }
+    verdictBox.append(verdictPill(v), h('span', null, v.reason));
+  }
+  // Calcola il giudizio di tutte le schede (principale e alternative) a turno noto
+  async function refreshVerdicts() {
+    const seq = ++verdictSeq;
+    const m = mode();
+    if (!m.scheduled) { verdicts = []; renderVerdict(); renderTabs(); return; }
+    const lists = [mainStops, ...alts.map((a) => a.stops)];
+    const next = [];
+    try {
+      for (const list of lists) {
+        if (!list.length) { next.push(null); continue; }
+        const r = await measure(list);
+        if (seq !== verdictSeq) return;
+        next.push(judgePlan({ part: m.part, stops: list, timeline: r.tl, backMin: r.back.min }));
+      }
+    } catch { return; } // senza tempi di guida niente giudizio
+    verdicts = next;
+    renderVerdict();
+    renderTabs();
+  }
+
+  // Ordine migliore con la stima di guida (linea d'aria x 1,4 a 55 km/h) e le penalità di luce e sera
+  async function reorder() {
+    const m = mode();
+    if (m.locked || stops.length < 2) return;
+    const startMin = m.part === 'B' ? B_START : A_START;
+    const from = m.part === 'B' ? (lunch || (m.ho ? cellPoint({ lat: m.ho.cellLat, lng: m.ho.cellLng }) : CONFIG.center)) : CONFIG.center;
+    const r = bestOrder(stops, from, startMin, undefined, { part: m.part === 'B' ? 'B' : m.part === 'A' ? 'A' : null });
+    if (r.gainMin < 5) { note('L\'ordine è già il migliore.', 'alert alert--ok'); return; }
+    if (m.scheduled) { // con il turno noto non si propone un ordine che peggiora il giudizio
+      try {
+        const ordered = r.order.map((i) => stops[i]);
+        const [now0, now1] = await Promise.all([measure(stops), measure(ordered)]);
+        const rank = { verde: 0, giallo: 1, rosso: 2 };
+        const j0 = judgePlan({ part: m.part, stops, timeline: now0.tl, backMin: now0.back.min });
+        const j1 = judgePlan({ part: m.part, stops: ordered, timeline: now1.tl, backMin: now1.back.min });
+        if (rank[j1.level] > rank[j0.level]) { note('L\'ordine è già il migliore per il tuo turno: un altro ordine peggiorerebbe il giudizio.', 'alert alert--ok'); return; }
+      } catch { /* senza tempi di guida si procede con la stima */ }
+    }
+    const saved = r.baseDriveMin - r.driveMin;
+    const msg = saved >= 1 ? `Risparmi circa ${saved} minuti di guida.` : `Cambia l'ordine per rispettare meglio luce e sera (circa ${r.gainMin} minuti di vantaggio).`;
+    if (!(await ask(`${msg} Riordino le tappe? Poi salva il piano.`, { ok: 'Riordina' }))) return;
+    const ordered = r.order.map((i) => stops[i]);
+    stops.splice(0, stops.length, ...ordered);
+    note('Tappe riordinate. Controlla e salva il piano.', 'alert alert--info');
+    changed();
+  }
+
   function renderTabs() {
     const m = mode();
     clear(tabsBox);
-    const btn = (n, label) => h('button', { class: 'plan-tab', type: 'button', role: 'tab', 'aria-selected': String(tab === n), tabindex: tab === n ? 0 : -1, onclick: () => showTab(n) }, label);
+    const btn = (n, label) => {
+      const c = planCost(n === 0 ? mainStops : alts[n - 1].stops);
+      return h('button', { class: 'plan-tab', type: 'button', role: 'tab', 'aria-selected': String(tab === n), tabindex: tab === n ? 0 : -1, onclick: () => showTab(n) },
+        label, verdictPill(verdicts[n], true), c ? h('span', { class: 'plan-tab-cost' }, `${c} €`) : null);
+    };
     tabsBox.append(btn(0, 'Piano principale'), ...alts.map((a, i) => btn(i + 1, a.title || defaultAltTitle(i + 1))));
     if (alts.length < ALTS_MAX && !m.closed && altsOk) tabsBox.append(h('button', { class: 'plan-tab plan-tab--add', type: 'button', onclick: addAlt }, icon('Plus', { size: 16 }), 'Aggiungi alternativa'));
     tabsBox.querySelector('[aria-selected="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); // su telefono la scheda scelta resta in vista
@@ -439,7 +516,7 @@ export function mount(root, ctx) {
     stops = n === 0 ? mainStops : alts[n - 1].stops;
     focusStop = null;
     timeline = null;
-    renderTabs(); renderAltPanel(); renderSearch(); renderList(); renderBar(); evaluate();
+    renderTabs(); renderAltPanel(); renderSearch(); renderList(); renderBar(); renderVerdict(); evaluate();
   }
 
   async function markReady() {
@@ -489,7 +566,7 @@ export function mount(root, ctx) {
       const check = Number.isFinite(p.lat) && Number.isFinite(p.lng) ? classify(p, zone) : { ok: false };
       if (!check.ok) { dropped++; continue; }
       const dur = DURATIONS.reduce((a, b) => (Math.abs(b - Number(p.dur)) < Math.abs(a - Number(p.dur)) ? b : a), 60);
-      into.push({ name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), dur, tag: TAGS.includes(p.tag) ? p.tag : '', note: p.note || '', check: check.level });
+      into.push({ name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), dur, tag: TAGS.includes(p.tag) ? p.tag : '', note: p.note || '', check: check.level, ...(toCost(p.cost) > 0 ? { cost: toCost(p.cost) } : {}) });
     }
     return dropped;
   }
@@ -529,6 +606,7 @@ export function mount(root, ctx) {
       h('header', { class: 'page-head' },
         h('div', { class: 'row' }, zoneTag(zone), subtitle),
         title,
+        verdictBox,
         h('p', { class: 'secret-note' }, 'Solo tu vedi queste tappe, fino alla rivelazione.')),
       tabsBox, altBox, listBox, searchBox),
     h('div', { class: 'split-aside' }, h('div', { class: 'map-card', 'data-zone': zone }, mapBox), constraintBox, notice, saveBar));
@@ -551,6 +629,7 @@ export function mount(root, ctx) {
   syncLunch();
   renderSearch();
   renderBar();
+  renderVerdict();
   drawMap();
   paint([h('h2', null, 'Durata e vincoli'), h('p', { class: 'hint' }, 'Carico il tuo piano...')]);
   listBox.prepend(h('span', { class: 'skeleton skeleton--card' }));

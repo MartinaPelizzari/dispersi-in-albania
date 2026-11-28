@@ -1,7 +1,7 @@
 // Prompt di sistema per l'assistente. Tutto il contesto di gioco passa da qui.
 import { CONFIG } from './config.js';
 import { ZONES } from './zone.js';
-import { fmtHM, tiranaMinutes, describeAlts } from './logic.js';
+import { fmtHM, tiranaMinutes, describeAlts, stopCost } from './logic.js';
 
 const BOUNDS = {
   N: 'tra il rilevamento 315° e 45° da Tirana (da nord-ovest a nord-est)',
@@ -9,6 +9,9 @@ const BOUNDS = {
   S: 'tra 135° e 225° (da sud-est a sud-ovest)',
   O: 'tra 225° e 315° (da sud-ovest a nord-ovest)',
 };
+
+// Costo delle tappe (solo le tappe: i pasti non contano)
+const COST_RULE = 'Per ogni tappa indica un costo stimato in euro a persona (ingressi, attività, biglietti; 0 se è gratis; i pasti non contano).';
 
 const DAYS = { sat: 'sabato 5 dicembre', sun: 'domenica 6 dicembre' };
 
@@ -55,7 +58,7 @@ export function systemPrompt(ctx) {
     ? '\nAttenzione: la fetta Ovest è corta, la costa è a circa 35 km da Tirana. Valorizza la costa, Durrës, il golfo di Lalëz, Golem, Shkëmbi i Kavajës e Capo Rodoni (che sta sul confine con il Nord).'
     : '';
   const stops = ctx.stops?.length
-    ? `\nTappe già inserite dalla persona: ${ctx.stops.map((s) => `${s.name} (${s.dur} min${s.tag ? `, ${s.tag}` : ''})`).join('; ')}.`
+    ? `\nTappe già inserite dalla persona: ${ctx.stops.map((s) => `${s.name} (${s.dur} min${s.tag ? `, ${s.tag}` : ''}${stopCost(s) ? `, ${stopCost(s)} euro a persona` : ''})`).join('; ')}.`
     : '';
   return `Sei l'assistente di "Dispersi in Albania", un gioco per 4 amici in viaggio a Tirana con un'auto. Rispondi in italiano, con tono giocoso ma chiaro, in poche frasi.
 Chi ti scrive si chiama ${ctx.name || 'un viaggiatore'}. Gli è toccata la fetta ${d.z.name}. ${d.when}
@@ -63,13 +66,14 @@ FETTA ${d.z.name.toUpperCase()}: il settore è ${BOUNDS[ctx.zone]}, con raggio m
 PARTENZA: ${d.start}.
 VINCOLI: ${d.constraints}${stops}${d.meal ? `\nPASTO: ${d.meal}` : ''}
 ALTERNATIVE: ${d.alts}
+COSTI: ${COST_RULE}${typeof CONFIG.budgetMaxEur === 'number' ? ` Il tetto di spesa per le tappe è ${CONFIG.budgetMaxEur} euro a persona sulla somma dei 4 piani: un piano da solo dovrebbe stare intorno a ${Math.round(CONFIG.budgetMaxEur / 4)} euro.` : ''}
 REGOLE: proponi solo luoghi reali che stanno dentro la fetta ${d.z.name} (o nella fascia urbana). Non inventare luoghi, locali o orari di apertura: se non sei sicuro, dillo. Indica sempre tempi di guida realistici per le strade albanesi (strade lente e montagne comprese). Non svelare né chiedere piani degli altri giocatori: ognuno tiene il suo segreto.`;
 }
 
 export function planPrompt(ctx) {
   const d = describeContext(ctx);
   const target = d.known ? `per il turno ${d.part} (${d.hours}) nella fetta ${d.z.name}` : `di 3-3,5 ore viaggi compresi nella fetta ${d.z.name}, valido sia di mattina sia di pomeriggio (il turno non è ancora deciso)`;
-  const main = ctx.stops?.length ? ` Il piano principale attuale ha queste tappe: ${ctx.stops.map((x) => `${x.name} (${x.dur} min)`).join('; ')}.` : '';
+  const main = ctx.stops?.length ? ` Il piano principale attuale ha queste tappe: ${ctx.stops.map((x) => `${x.name} (${x.dur} min${stopCost(x) ? `, ${stopCost(x)} euro` : ''})`).join('; ')}.` : '';
   const variant = ctx.variant === 'rain'
     ? `\nÈ un piano B per il maltempo (pioggia, vento, freddo): preferisci soste al coperto o brevi (musei, castelli con sale visitabili, mercati coperti, caffè storici, terme), poche soste all'aperto, e lascia vuota l'etichetta "luce" salvo dove serve davvero.${main}`
     : ctx.variant === 'short'
@@ -77,8 +81,8 @@ export function planPrompt(ctx) {
       : '';
   return `Genera un piano ${target}.${variant}
 Partenza: ${d.start}. ${d.constraints}
-Da 2 a 4 tappe, in ordine di visita, con durata della sosta in minuti (da 15 a 180), nome del luogo reale e coordinate (lat, lng) precise, dentro la fetta ${d.z.name}. Niente pasti nel piano. Usa l'etichetta "luce" per le soste che richiedono la luce del giorno, "sera" per quelle migliori di sera, altrimenti lasciala vuota. Niente orari: li calcola l'app.
-Rispondi solo con JSON: {"summary": string, "stops": [{"name": string, "lat": number, "lng": number, "dur": number, "tag": "" | "luce" | "sera", "note": string}]}.`;
+Da 2 a 4 tappe, in ordine di visita, con durata della sosta in minuti (da 15 a 180), nome del luogo reale e coordinate (lat, lng) precise, dentro la fetta ${d.z.name}. Niente pasti nel piano. Usa l'etichetta "luce" per le soste che richiedono la luce del giorno, "sera" per quelle migliori di sera, altrimenti lasciala vuota. ${COST_RULE} Niente orari: li calcola l'app.
+Rispondi solo con JSON: {"summary": string, "stops": [{"name": string, "lat": number, "lng": number, "dur": number, "cost": number, "tag": "" | "luce" | "sera", "note": string}]}.`;
 }
 
 // kind: 'pranzo' | 'cena'. Posti per il pasto comune, vicini all'ultima tappa del piano.

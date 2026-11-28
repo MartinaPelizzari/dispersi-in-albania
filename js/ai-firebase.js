@@ -44,6 +44,7 @@ export async function generatePlan(ctx) {
             lat: Schema.number(),
             lng: Schema.number(),
             dur: Schema.number(),
+            cost: Schema.number(),
             tag: Schema.string(),
             note: Schema.string(),
           },

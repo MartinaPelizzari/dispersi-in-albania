@@ -1,6 +1,8 @@
 // "La mia missione": fetta, turno (quando l'app lo ha deciso), vincoli, passaggio di consegne ricevuto, mappa.
 import { CONFIG } from '../config.js';
-import { SEATS, ALTS_MAX, shiftDay, shiftPart, mealOfShift, fmtHM, A_START, A_END, B_START, B_END } from '../logic.js';
+import { SEATS, ALTS_MAX, scheduleShifts, hasAllSummaries, shiftDay, shiftPart, mealOfShift, fmtHM, tripCost, A_START, A_END, B_START, B_END } from '../logic.js';
+import { swapState, shiftNote, clearShiftNote } from '../reschedule.js';
+import { localKey } from '../keys.js';
 import { ZONES } from '../zone.js';
 import { h, clear, SHIFT_NAMES, SHIFT_WHEN, hours, fmtDay, icon } from './dom.js';
 import { zoneMap } from './map.js';
@@ -10,6 +12,11 @@ export function mount(root, ctx) {
   root.append(view);
   let map;
   let lastKey = '';
+  let swapMsg = '';
+  // Il sì dato a una proposta si ricorda (per fotografia): se la proposta viene sostituita se ne avvisa
+  const votedKey = localKey(`swap-voted:${ctx.code}:${ctx.seat}`);
+  const getVoted = () => { try { return localStorage.getItem(votedKey); } catch { return null; } };
+  const setVoted = (basis) => { try { if (basis) localStorage.setItem(votedKey, JSON.stringify(basis)); else localStorage.removeItem(votedKey); } catch { /* niente */ } };
   // Riga sulle alternative: un nodo solo, aggiornato dall'ascolto del documento alts/{seat} (non dipende dal resto della pagina)
   const altText = h('span', null, 'Leggo le tue alternative...');
   const altLine = h('section', { class: 'card stack alt-line' },
@@ -30,7 +37,12 @@ export function mount(root, ctx) {
     const shift = st.slot?.shift || null;
     const ready = SEATS.filter((s) => st.summaries?.[s]).length;
     const iReady = !!st.summaries?.[ctx.seat];
-    const key = JSON.stringify([st.mine, shift, ready, iReady, st.trip.names, st.trip.shifts, shift && st.handoffs?.[shiftDay(shift)]]);
+    const swap = shift ? swapState(st) : null;
+    const tc = tripCost(st.summaries);
+    const note = shift ? shiftNote(ctx, shift) : null;
+    const iVotedSwap = !!swap?.votes.includes(ctx.seat);
+    const changedVote = !!swap && !iVotedSwap && !!getVoted() && getVoted() !== JSON.stringify(swap.p.basis);
+    const key = JSON.stringify([st.mine, shift, ready, iReady, st.trip.names, st.trip.shifts, shift && st.handoffs?.[shiftDay(shift)], tc, swap && [swap.p, swap.votes, !!swap.doc], note, swapMsg, changedVote, hasAllSummaries(st.basis) && st.slot && scheduleShifts(st.basis).slots[ctx.seat]?.shift]);
     if (key === lastKey) return; // niente da ridisegnare: la mappa resta com'è
     lastKey = key;
     if (map) { map.remove(); map = null; }
@@ -96,6 +108,45 @@ export function mount(root, ctx) {
         h('p', { class: 'hint' }, 'Quando saranno pronti tutti e 4, l\'app assegna i turni e ti dice quando parti.'));
     }
 
+    // Cambio del proprio turno dopo uno scambio approvato da tutti
+    const changedCard = !note ? null : h('section', { class: 'card stack', role: 'status' },
+      h('div', { class: 'card-head' }, h('span', { class: 'card-icon card-icon--brand' }, icon('Repeat')), h('h2', null, 'Il tuo turno è cambiato')),
+      h('p', { class: 'alert alert--warn' }, `Ora vai ${SHIFT_WHEN[shift]}.${mealOfShift(note.from).id !== mealOfShift(shift).id ? ` Ora tocca a te proporre ${mealOfShift(shift).label}: le proposte già inserite per l'altro pasto restano dove sono e le modifica chi lo propone adesso.` : ''}`),
+      h('div', null, h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: () => { clearShiftNote(ctx); lastKey = ''; render(); } }, 'Ho capito')));
+
+    // Il turno scritto deve coincidere con il calcolo dalla fotografia: le regole non possono verificarlo, quindi lo controlla ogni client
+    const mismatch = !!(shift && hasAllSummaries(st.basis) && scheduleShifts(st.basis).slots[ctx.seat].shift !== shift);
+    const mismatchCard = !mismatch ? null : h('p', { class: 'alert alert--info', role: 'status' }, 'Il tuo turno non corrisponde al calcolo: scrivete nel gruppo.');
+    // Proposta di scambio dei turni: serve il sì di tutti e 4; il banner non dice chi ha quale turno
+    let swapCard = null;
+    if (swap) {
+      const bits = [];
+      if (swap.p.driveSaved >= 5) bits.push(`circa ${swap.p.driveSaved} minuti di guida in meno`);
+      if (swap.p.overSaved > 0) bits.push(swap.noOver ? 'nessuno sfora più il turno' : 'meno minuti oltre il turno');
+      if (!bits.length) bits.push(`orari più adatti a luce e sera (vantaggio stimato: circa ${swap.p.gain} minuti)`);
+      swapCard = h('section', { class: 'card stack swap-banner', role: 'status' },
+        h('div', { class: 'card-head' }, h('span', { class: 'card-icon card-icon--brand' }, icon('Repeat')), h('h2', null, 'Un ordine dei turni migliore')),
+        h('p', null, `C'è un ordine dei turni migliore: ${bits.join(' e ')}. Servono 4 sì entro sabato alle ${fmtHM(A_START)}. Se accettate, può cambiare il turno di qualcuno e il pasto da proporre.`),
+        h('div', { class: 'actions' },
+          h('button', { class: iVotedSwap ? 'btn btn--secondary btn--sm' : 'btn btn--primary btn--sm', type: 'button', disabled: !swap.doc, onclick: async () => {
+            try { swapMsg = ''; await ctx.store.voteSwap(ctx.code, ctx.seat, !iVotedSwap, swap.p.basis); setVoted(!iVotedSwap ? swap.p.basis : null); } catch (e) { swapMsg = e.message; if (e.code === 'changed') setVoted(null); lastKey = ''; render(); }
+          } }, iVotedSwap ? 'Ritira il mio sì' : 'Sì, ricalcola'),
+          h('span', { class: 'note' }, swap.doc ? `${swap.count} su 4` : 'Preparo la proposta...')),
+        changedVote ? h('p', { class: 'alert alert--warn', role: 'status' }, 'La proposta è cambiata: serve di nuovo il tuo sì.') : null,
+        swapMsg ? h('p', { class: 'alert', role: 'alert' }, swapMsg) : null);
+    }
+
+    // Spesa delle tappe di tutto il gruppo: solo il totale, mai i costi dei singoli piani
+    const tetto = CONFIG.budgetMaxEur;
+    const hasCap = typeof tetto === 'number';
+    const budgetCard = h('section', { class: 'card stack budget-total' },
+      h('div', { class: 'card-head' }, h('span', { class: 'card-icon card-icon--brand' }, icon('Flag')), h('h2', null, 'Spesa delle tappe')),
+      h('p', null, tc.plans === 4
+        ? `Spesa stimata delle tappe: ${tc.total} € a persona (somma dei 4 piani)${hasCap ? `, su un tetto di ${tetto} €` : ''}.`
+        : `Spesa stimata delle tappe: ${tc.total} € a persona, calcolata su ${tc.plans} ${tc.plans === 1 ? 'piano' : 'piani'} su 4${hasCap ? `, su un tetto di ${tetto} €` : ''}.`),
+      hasCap && tc.total > tetto ? h('p', { class: 'alert alert--warn', role: 'status' }, `Il totale supera il tetto di ${tc.total - tetto} €: conviene tagliare qualche tappa a pagamento.`) : null,
+      h('p', { class: 'hint' }, 'Solo le tappe: pasti e benzina non sono compresi.'));
+
     const mealTodo = !shift ? null : h('section', { class: 'card stack meal-todo', role: 'status' },
       h('div', { class: 'card-head' }, h('span', { class: 'card-icon card-icon--brand' }, icon('Utensils')), h('h2', null, `Tocca a te proporre ${mealOfShift(shift).label}`)),
       h('p', { class: 'alert alert--warn' }, part === 'A'
@@ -119,7 +170,7 @@ export function mount(root, ctx) {
       h('ul', { class: 'map-legend' }, sw('', `Fetta ${z.name}`), sw('swatch--urban', 'Tirana, fascia urbana'), handoff ? sw('swatch--area', 'Area dell\'auto') : null));
     const rulesCard = h('section', { class: 'card stack', 'data-zone': mine.zone }, h('h2', null, 'Vincoli'), h('ul', { class: 'rules' }, rules.map((r) => h('li', null, r))));
     view.append(h('div', { class: 'split' },
-      h('div', { class: 'stack' }, missionCard, mealTodo, turnCard, actions, altLine, handoffCard, rulesCard),
+      h('div', { class: 'stack' }, missionCard, mismatchCard, changedCard, swapCard, mealTodo, turnCard, budgetCard, actions, altLine, handoffCard, rulesCard),
       h('div', { class: 'split-aside' }, mapCard)));
     map = zoneMap(view.querySelector('#mapbox'), mine.zone, { handoff });
   }

@@ -5,6 +5,7 @@ import { now } from './clock.js';
 import { SEATS, shiftDay, shiftPart } from './logic.js';
 import { h, clear, fmtDayTime, icon, logo } from './ui/dom.js';
 import { buildSchedule } from './schedule.js';
+import { syncSwap, syncHandoff, trackShift } from './reschedule.js';
 import * as join from './ui/join.js';
 import * as lobby from './ui/lobby.js';
 import * as mission from './ui/mission.js';
@@ -87,6 +88,7 @@ function onState(st) {
   }
   ctx.state = st;
   autoSchedule(st);
+  if (ctx.seat) { trackShift(ctx, st); syncSwap(ctx, st); syncHandoff(ctx, st); }
   if (!st.trip) { message('Viaggio non trovato', 'Il codice non corrisponde a nessun viaggio.', h('button', { class: 'btn btn--primary', type: 'button', onclick: leave }, 'Torna all\'ingresso'), 'CircleHelp'); return; }
   if (!current) route(); else current.view.update?.(st);
   chrome();

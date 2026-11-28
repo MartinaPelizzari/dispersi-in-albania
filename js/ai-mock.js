@@ -52,7 +52,7 @@ export async function generatePlan(ctx) {
     left.sort((a, b) => haversine(pos, a) - haversine(pos, b));
     const p = left.shift();
     const tag = !rain && (p.tag === 'natura' || p.tag === 'mare' || p.tag === 'storia') ? 'luce' : '';
-    stops.push({ name: p.name, lat: p.lat, lng: p.lng, dur: short ? 45 : 60, tag, note: p.desc });
+    stops.push({ name: p.name, lat: p.lat, lng: p.lng, dur: short ? 45 : 60, cost: p.tag === 'storia' ? 5 : 0, tag, note: p.desc });
     pos = p;
   }
   const what = rain ? 'Piano B per la pioggia simulato' : short ? 'Alternativa più corta simulata' : 'Piano simulato';

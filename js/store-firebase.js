@@ -1,11 +1,11 @@
 // Backend Firestore + Auth anonima (+ App Check opzionale). Modello dati e regole: vedi firestore.rules e README.
 import { CONFIG } from './config.js';
-import { drawAssignments, pinHash, fail, SEATS, shiftDay } from './logic.js';
+import { drawAssignments, pinHash, fail, SEATS, shiftDay, scheduleShifts, sameBasis } from './logic.js';
 import { getFirebaseApp } from './firebase-app.js';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import {
   getFirestore, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction,
-  onSnapshot, serverTimestamp, Timestamp,
+  onSnapshot, serverTimestamp, Timestamp, arrayUnion, arrayRemove,
 } from 'firebase/firestore';
 
 const app = await getFirebaseApp();
@@ -118,9 +118,9 @@ export default {
   // Stato per il client: trip, seats, drawn (fette estratte), mine (SOLO la mia fetta), summaries (riassunti dei piani: aree
   // approssimate, leggibili dai membri), scheduled (turni assegnati), slot (SOLO il mio turno), handoffs (solo se ho il turno B).
   watchTrip(code, seat, cb) {
-    const st = { trip: null, seats: {}, drawn: false, mine: null, summaries: {}, scheduled: false, slot: null, handoffs: {} };
+    const st = { trip: null, seats: {}, drawn: false, mine: null, summaries: {}, scheduled: false, basis: null, proposal: null, slot: null, handoffs: {} };
     // Lo stato parte solo quando tutto è stato letto almeno una volta: così una ricarica non passa dalla sala d'attesa.
-    const need = new Set(seat ? ['trip', 'seats', 'marker', 'mine', 'summ', 'sched', 'slot'] : ['trip', 'seats']);
+    const need = new Set(seat ? ['trip', 'seats', 'marker', 'mine', 'summ', 'sched', 'resched', 'slot'] : ['trip', 'seats']);
     const emit = () => {
       if (need.size || (st.drawn && !st.mine) || (st.scheduled && !st.slot)) return; // scritture appena fatte: aspetta la mia carta
       cb({ ...st, handoffs: { ...st.handoffs } });
@@ -145,7 +145,9 @@ export default {
         qs.forEach((d) => { st.summaries[d.id] = d.data(); });
         got('summ');
       }, err));
-      off.push(onSnapshot(sub(code, 'schedule', 'result'), (s) => { st.scheduled = s.exists(); got('sched'); }, err));
+      off.push(onSnapshot(sub(code, 'schedule', 'result'), (s) => { st.scheduled = s.exists(); st.basis = (s.exists() && s.data().basis) || null; got('sched'); }, err));
+      // proposta di scambio dei turni: se le regole non sono ancora aggiornate la lettura è negata e si va avanti senza proposta
+      off.push(onSnapshot(sub(code, 'reschedule', 'proposal'), (s) => { st.proposal = s.exists() ? { ...s.data(), at: iso(s.data().at) } : null; got('resched'); }, () => { st.proposal = null; got('resched'); }));
       off.push(onSnapshot(sub(code, 'slot', seat), (s) => {
         st.slot = s.exists() ? s.data() : null;
         // il passaggio di consegne si legge (per regola) solo con il turno B: ci si iscrive dopo aver saputo il proprio turno
@@ -178,15 +180,50 @@ export default {
   },
 
   // Assegnazione dei turni (calcolata da schedule.js): marcatore, 4 slot e i 2 passaggi di consegne in una transazione.
-  async writeSchedule(code, { slots, handoffs }) {
+  async writeSchedule(code, { slots, handoffs, basis }) {
     await uid();
     const marker = sub(code, 'schedule', 'result');
     await runTransaction(db, async (tx) => {
       if ((await tx.get(marker)).exists()) return;
-      tx.set(marker, { at: serverTimestamp(), done: true });
+      tx.set(marker, { at: serverTimestamp(), done: true, ...(basis ? { basis: clean(basis) } : {}) });
       for (const s of SEATS) tx.set(sub(code, 'slot', s), slots[s]);
       for (const day of ['sat', 'sun']) tx.set(sub(code, 'handoffs', day), { ...handoffs[day], at: serverTimestamp() });
     });
+  },
+
+  // Scambio dei turni. proposeSwap crea la proposta o ne sostituisce una superata (voti azzerati); le regole negano se è già quella.
+  async proposeSwap(code, p) {
+    await uid();
+    await setDoc(sub(code, 'reschedule', 'proposal'), { basis: clean(p.basis), gain: p.gain, driveSaved: p.driveSaved, overSaved: p.overSaved, votes: [], at: serverTimestamp() });
+  },
+
+  // `basis` = la fotografia della proposta che si sta votando: se nel frattempo è stata sostituita non si vota quella nuova
+  async voteSwap(code, seat, on, basis) {
+    await uid();
+    const ref = sub(code, 'reschedule', 'proposal');
+    try {
+      await runTransaction(db, async (tx) => {
+        const d = await tx.get(ref);
+        if (!d.exists() || !sameBasis(d.data().basis, basis)) throw fail('changed', 'La proposta è cambiata: rivedila e vota di nuovo.');
+        tx.update(ref, { votes: on ? arrayUnion(seat) : arrayRemove(seat) });
+      });
+    } catch (e) {
+      if (e?.code === 'changed') throw e;
+      if (denied(e)) throw fail('denied', 'Non puoi più votare: la proposta è cambiata o è scaduta.');
+      throw e;
+    }
+  },
+
+  // Con 4 voti: nuovi turni (calcolati dalla fotografia della proposta), nuova fotografia e proposta applicata, in un solo batch
+  async applySwap(code, proposal, handoffs) {
+    await uid();
+    const slots = scheduleShifts(proposal.basis).slots;
+    const b = writeBatch(db);
+    for (const day of ['sat', 'sun']) if (handoffs?.[day]) b.set(sub(code, 'handoffs', day), { ...handoffs[day], at: serverTimestamp() });
+    for (const s of SEATS) b.update(sub(code, 'slot', s), { shift: slots[s].shift });
+    b.update(sub(code, 'schedule', 'result'), { basis: clean(proposal.basis) });
+    b.update(sub(code, 'reschedule', 'proposal'), { applied: true });
+    await b.commit();
   },
 
   async saveSummary(code, seat, summary) {

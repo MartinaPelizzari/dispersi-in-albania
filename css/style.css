@@ -1043,3 +1043,20 @@ svg.spin { animation: spin 1s linear infinite; }
 .day-rows li + li { padding-top: var(--s-3); border-top: 1px solid var(--line); }
 
 .alert.meal-todo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+
+/* Costo delle tappe, giudizio del turno, proposta di scambio dei turni */
+.stop-fields { grid-template-columns: 1fr 1fr; }
+.stop-fields .cost-field { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-2); }
+.cost-field input { width: 6.5rem; min-height: 44px; text-align: right; }
+.plan-cost { font-weight: 600; }
+.plan-tab-cost { font: 600 var(--fs-xs)/1 var(--font-mono); opacity: .8; }
+.verdict { display: inline-flex; align-items: center; gap: 6px; font: 600 var(--fs-xs)/1.2 var(--font-body); white-space: nowrap; }
+.verdict i { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px currentColor; background: var(--ok); }
+.verdict[data-level="giallo"] i { background: #E0A100; }
+.verdict[data-level="rosso"] i { background: var(--bad); }
+.verdict-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
+.verdict-line:empty { display: none; }
+.verdict-line .verdict { font-size: var(--fs-sm); color: var(--ink); }
+.swap-banner { display: grid; gap: var(--s-3); }
+.swap-banner .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.budget-total { display: grid; gap: var(--s-1); }

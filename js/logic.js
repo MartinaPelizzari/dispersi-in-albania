@@ -159,6 +159,19 @@ export const cellPoint = (c) => ({ lat: c.lat / 20, lng: c.lng / 20 });
 // Guida stimata (linea d'aria x 1,4 a 55 km/h), la stessa del fallback di geo.drive
 export const estDrive = (a, b) => Math.round((haversine(a, b) * 1.4 / 55) * 60);
 
+// Costo facoltativo di una tappa: intero in euro a persona, 0-500 (assente = 0). I pasti non contano.
+export const STOP_COST_MAX = 500;
+export const validCost = (c) => c === undefined || (Number.isInteger(c) && c >= 0 && c <= STOP_COST_MAX);
+export const stopCost = (s) => (Number.isInteger(s?.cost) && s.cost > 0 ? Math.min(s.cost, STOP_COST_MAX) : 0);
+export const planCost = (stops) => (stops || []).reduce((a, s) => a + stopCost(s), 0);
+// Valore grezzo (campo di testo, risposta dell'AI) -> intero 0-500, oppure 0
+export const toCost = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(STOP_COST_MAX, Math.max(0, n)) : 0; };
+// Spesa delle tappe di tutto il gruppo dai riassunti (costEur mancante = 0). -> { total, plans } con plans = riassunti presenti
+export function tripCost(summaries) {
+  const list = SEATS.map((s) => summaries?.[s]).filter(Boolean);
+  return { total: list.reduce((a, x) => a + (Number.isInteger(x.costEur) ? x.costEur : 0), 0), plans: list.length };
+}
+
 // legs[i] = minuti di guida tra la tappa i-1 e la i (legs[0] = dal punto di partenza alla prima tappa).
 // -> { items: [{ arrive, depart }], end } in minuti dall'inizio della giornata
 export function planTimeline(stops, start, legs) {
@@ -171,6 +184,107 @@ export function planTimeline(stops, start, legs) {
   return { items, end: t };
 }
 
+// Penalità di una tappa con le stesse regole di planPenalty, per minuto: luce dopo il tramonto pesa 3, sera prima di EVENING_FROM pesa 2
+function stopPenalty(s, arrive, depart) {
+  if (s.tag === 'luce') return 3 * Math.max(0, depart - Math.max(arrive, SUNSET));
+  if (s.tag === 'sera') return 2 * Math.max(0, Math.min(depart, EVENING_FROM) - arrive);
+  return 0;
+}
+
+// Ordine migliore delle tappe: minimizza guida + penalità partendo da `start` ({lat, lng}) a `startMin` (minuti dall'inizio del giorno).
+// Fino a 8 tappe prova tutti gli ordini (a parità resta l'ordine di partenza); oltre usa il vicino più vicino e poi 2-opt.
+// Conta anche il rientro a Tirana e, per il turno A (part 'A'), una penalità forte oltre handoffMaxMin da Tirana.
+// -> { order: [indici], driveMin (rientro compreso), gainMin } con gainMin = costo dell'ordine attuale meno costo del migliore (minuti equivalenti)
+export function bestOrder(stops, start, startMin, est = estDrive, { part = null, center = CONFIG.center } = {}) {
+  const n = stops.length;
+  const d0 = stops.map((s) => est(start, s));
+  const dBack = stops.map((s) => est(s, center)); // rientro a Tirana dall'ultima tappa
+  const d = stops.map((a) => stops.map((b) => est(a, b)));
+  const run = (ord) => {
+    let t = startMin;
+    let prev = -1;
+    let drive = 0;
+    let cost = 0;
+    for (const i of ord) {
+      const leg = prev < 0 ? d0[i] : d[prev][i];
+      const arrive = t + leg;
+      const depart = arrive + (stops[i].dur || 0);
+      drive += leg;
+      cost += leg + stopPenalty(stops[i], arrive, depart);
+      t = depart;
+      prev = i;
+    }
+    if (prev >= 0) {
+      drive += dBack[prev];
+      cost += dBack[prev];
+      if (part === 'A') cost += OVER * Math.max(0, dBack[prev] - CONFIG.handoffMaxMin); // il turno A deve finire entro handoffMaxMin da Tirana
+    }
+    return { drive, cost };
+  };
+  const base = Array.from({ length: n }, (_, i) => i);
+  const cur = run(base);
+  let best = { order: base, ...cur };
+  if (n >= 2 && n <= 8) {
+    const rec = (ord, rest, t, prev, cost) => {
+      if (cost >= best.cost - 1e-9) return; // il costo parziale non scende mai: si taglia
+      if (!rest.length) { const r = run(ord); if (r.cost < best.cost - 1e-9) best = { order: ord, ...r }; return; }
+      for (const i of rest) {
+        const leg = prev < 0 ? d0[i] : d[prev][i];
+        const arrive = t + leg;
+        const depart = arrive + (stops[i].dur || 0);
+        rec([...ord, i], rest.filter((x) => x !== i), depart, i, cost + leg + stopPenalty(stops[i], arrive, depart));
+      }
+    };
+    rec([], base, startMin, -1, 0);
+  } else if (n > 8) {
+    const left = new Set(base);
+    let ord = [];
+    let at = -1;
+    while (left.size) {
+      let pick = -1;
+      for (const i of left) if (pick < 0 || (at < 0 ? d0[i] : d[at][i]) < (at < 0 ? d0[pick] : d[at][pick])) pick = i;
+      ord.push(pick); left.delete(pick); at = pick;
+    }
+    let c = run(ord).cost;
+    for (let improved = true, guard = 0; improved && guard < 50; guard++) {
+      improved = false;
+      for (let i = 0; i < n - 1; i++) {
+        for (let j = i + 1; j < n; j++) {
+          const cand = [...ord.slice(0, i), ...ord.slice(i, j + 1).reverse(), ...ord.slice(j + 1)];
+          const cc = run(cand).cost;
+          if (cc < c - 1e-9) { ord = cand; c = cc; improved = true; }
+        }
+      }
+    }
+    if (c < best.cost - 1e-9) best = { order: ord, ...run(ord) };
+  }
+  return { order: best.order, driveMin: Math.round(best.drive), gainMin: Math.round(cur.cost - best.cost), baseDriveMin: Math.round(cur.drive) };
+}
+
+// Giudizio di un piano rispetto al proprio turno: "rosso" se non entra, "giallo" se ci sono avvisi di luce, sera o durata, "verde" altrimenti.
+// part 'A' | 'B', timeline = planTimeline(...) dalla partenza del turno, backMin = guida dall'ultima tappa a Tirana.
+// -> { level: 'rosso' | 'giallo' | 'verde', reasons: [testi], reason: il primo motivo }
+export function judgePlan({ part, stops, timeline, backMin }) {
+  const startMin = part === 'A' ? A_START : B_START;
+  const limit = part === 'A' ? A_END : B_END;
+  const red = [];
+  const yellow = [];
+  const over = Math.round(timeline.end - limit);
+  if (over > 0) red.push(`Sfori le ${fmtHM(limit)} di ${over} minuti`);
+  if (part === 'A' && backMin > CONFIG.handoffMaxMin) red.push(`Finisci a ${Math.round(backMin)} minuti di guida da Tirana: alle ${fmtHM(A_END)} l'auto deve essere entro ${CONFIG.handoffMaxMin}`);
+  if (!checkConstraints({ kind: part, endMin: timeline.end, driveMin: backMin }).ok && !red.length) red.push('Il piano non rispetta i vincoli del turno');
+  stops.forEach((s, i) => {
+    const t = timeline.items[i];
+    if (!t) return;
+    if (s.tag === 'luce' && t.depart > SUNSET) yellow.push(`La tappa ${s.name} ha bisogno di luce ma ne riparti alle ${fmtHM(Math.round(t.depart))}`);
+    if (s.tag === 'sera' && t.arrive < EVENING_FROM) yellow.push(`La tappa ${s.name} è meglio di sera ma arrivi alle ${fmtHM(Math.round(t.arrive))}`);
+  });
+  const dur = timeline.end - startMin;
+  if (dur > IDEAL_MAX) yellow.push(`Il piano dura ${fmtDur(dur)}: oltre le ${fmtDur(IDEAL_MAX)} ideali`);
+  const reasons = [...red, ...yellow];
+  return { level: red.length ? 'rosso' : yellow.length ? 'giallo' : 'verde', reasons, reason: reasons[0] || 'Entra nel turno senza avvisi' };
+}
+
 // Riassunto da condividere: solo aree approssimate e durate. legs = guida tra tappe consecutive (n-1 valori).
 export function planSummary(stops, legs) {
   const sum = (f) => stops.reduce((a, s) => a + (f(s) ? s.dur : 0), 0);
@@ -180,6 +294,7 @@ export function planSummary(stops, legs) {
     durMin: Math.round(dur / 10) * 10,
     lightMin: sum((s) => s.tag === 'luce'),
     eveningMin: sum((s) => s.tag === 'sera'),
+    costEur: planCost(stops),
   };
 }
 
@@ -211,10 +326,14 @@ function planPenalty(sm, start) {
   return 3 * lateLight + 2 * earlyEve;
 }
 
-// Costo di un'assegnazione: map = { satA: riassunto, satB, sunA, sunB }
+// Scomposizione del costo di un'assegnazione: map = { satA: riassunto, satB, sunA, sunB }
 // A parte alle 09:00 da Tirana, B alle 15:00 dal posto del pranzo (area dove finisce A): la guida fino alla prima tappa conta nel turno.
-export function scheduleCost(map, center = CONFIG.center, est = estDrive) {
+// -> { driveMin (guida di avvicinamento e rientro), overMin (minuti oltre il turno), penalty (luce/sera fuori orario), cost }
+export function scheduleBreakdown(map, center = CONFIG.center, est = estDrive) {
   let total = 0;
+  let driveMin = 0;
+  let overMin = 0;
+  let penalty = 0;
   for (const day of ['sat', 'sun']) {
     const A = map[day + 'A'];
     const B = map[day + 'B'];
@@ -226,11 +345,19 @@ export function scheduleCost(map, center = CONFIG.center, est = estDrive) {
     const endB = startB + B.durMin;
     const back = est(cellPoint(B.endCell), center); // rientro: conta nel costo, senza limite
     total += appA + ab + back;
-    total += OVER * (Math.max(0, endA - A_END) + Math.max(0, endB - B_END));
-    total += planPenalty(A, startA) + planPenalty(B, startB);
+    driveMin += appA + ab + back;
+    const over = Math.max(0, endA - A_END) + Math.max(0, endB - B_END);
+    total += OVER * over;
+    overMin += over;
+    const pen = planPenalty(A, startA) + planPenalty(B, startB);
+    total += pen;
+    penalty += pen;
   }
-  return total;
+  return { driveMin, overMin, penalty, cost: total };
 }
+
+// Costo di un'assegnazione (vedi scheduleBreakdown)
+export const scheduleCost = (map, center = CONFIG.center, est = estDrive) => scheduleBreakdown(map, center, est).cost;
 
 // Prova le 24 permutazioni dei turni usando solo i riassunti; a parità vince la prima in ordine lessicografico.
 // -> { slots: { s1: {shift}, ... }, cost }
@@ -246,6 +373,42 @@ export function scheduleShifts(summaries, center = CONFIG.center, est = estDrive
   SHIFT_KEYS.forEach((k, i) => { slots[best.perm[i]] = { shift: k }; });
   return { slots, cost: best.cost };
 }
+
+// ---------- Proposta di scambio dei turni ----------
+export const SWAP_GAIN_MIN = 30; // miglioramento minimo (minuti equivalenti di costo) perché valga la pena proporre uno scambio
+// Fotografia dei riassunti usata per decidere i turni: solo i campi che contano per scheduleShifts
+export const basisOf = (summaries) => Object.fromEntries(SEATS.map((s) => {
+  const x = summaries[s];
+  return [s, { startCell: { lat: x.startCell.lat, lng: x.startCell.lng }, endCell: { lat: x.endCell.lat, lng: x.endCell.lng }, durMin: x.durMin, lightMin: x.lightMin, eveningMin: x.eveningMin }];
+}));
+export const sameBasis = (a, b) => !!a && !!b && JSON.stringify(basisOf(a)) === JSON.stringify(basisOf(b));
+export const hasAllSummaries = (m) => !!m && SEATS.every((s) => m[s]?.startCell && m[s]?.endCell);
+// slots { s1: {shift}, ... } + riassunti -> { satA: riassunto, ... }
+export const mapOfSlots = (slots, summaries) => Object.fromEntries(SEATS.map((s) => [slots[s].shift, summaries[s]]));
+
+// basis = fotografia usata per i turni attuali (schedule/result.basis), summaries = riassunti di adesso.
+// -> null, oppure { basis: nuova fotografia, gain, driveSaved, overSaved } se un'altra assegnazione costa almeno SWAP_GAIN_MIN in meno
+// (la assegnazione attuale è valutata sui riassunti di adesso) e now < deadline (inizio del turno sab A).
+export function swapProposal({ basis, summaries, now, deadline, center = CONFIG.center, est = estDrive }) {
+  if (!hasAllSummaries(basis) || !hasAllSummaries(summaries)) return null;
+  if (!(new Date(now) < new Date(deadline))) return null;
+  const cur = scheduleShifts(basis, center, est).slots;
+  const next = scheduleShifts(summaries, center, est);
+  if (SEATS.every((s) => cur[s].shift === next.slots[s].shift)) return null;
+  const before = scheduleBreakdown(mapOfSlots(cur, summaries), center, est);
+  const after = scheduleBreakdown(mapOfSlots(next.slots, summaries), center, est);
+  const gain = before.cost - after.cost;
+  if (gain < SWAP_GAIN_MIN) return null;
+  return { basis: basisOf(summaries), gain: Math.round(gain), driveSaved: Math.round(before.driveMin - after.driveMin), overSaved: Math.round(before.overMin - after.overMin) };
+}
+
+// Specchio delle regole su reschedule/proposal. proposal = { basis, votes: [posti], applied? }
+const beforeDeadline = ({ now, deadline }) => new Date(now) < new Date(deadline);
+export const canVoteSwap = ({ viewer, proposal, now, deadline }) => !!viewer && !!proposal && !proposal.applied && beforeDeadline({ now, deadline });
+export const canApplySwap = ({ viewer, proposal, now, deadline }) => !!viewer && !!proposal && !proposal.applied
+  && (proposal.votes || []).length === 4 && SEATS.every((s) => proposal.votes.includes(s)) && beforeDeadline({ now, deadline });
+// Aggiunge o toglie solo il proprio posto
+export const withVote = (votes, seat, on) => (on ? [...new Set([...(votes || []), seat])] : (votes || []).filter((x) => x !== seat));
 
 export function genCode(rng = Math.random) {
   const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -335,12 +498,13 @@ export function canWriteAlts({ viewer, owner, drawn, slots, now, shifts }) {
   return !sh || now < new Date(shifts[sh].end);
 }
 
+export const validStop = (x) => !!x && typeof x === 'object' && typeof x.name === 'string' && x.name.length >= 1 && validCost(x.cost);
 // Controllo del client sulle voci (le regole verificano solo che sia una lista di al massimo 3)
 export function validAlts(items) {
   return Array.isArray(items) && items.length <= ALTS_MAX && items.every((a) => a && typeof a === 'object'
     && typeof a.title === 'string' && a.title.trim().length >= 1 && a.title.length <= ALT_TITLE_MAX
     && Array.isArray(a.stops) && a.stops.length <= ALT_STOPS_MAX
-    && a.stops.every((x) => x && typeof x === 'object' && typeof x.name === 'string' && x.name.length >= 1));
+    && a.stops.every(validStop));
 }
 
 // Rende principale l'alternativa `idx`: il vecchio principale prende il suo posto (o sparisce se era vuoto).
