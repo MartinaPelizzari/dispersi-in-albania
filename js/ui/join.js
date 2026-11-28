@@ -37,7 +37,7 @@ export function mount(root, ctx) {
       info = await ctx.store.peekTrip(CONFIG.tripId);
     } catch (err) {
       clear(form);
-      form.append(h('p', { class: 'alert', role: 'alert' }, `Non riesco a leggere il viaggio: ${err.message}`),
+      form.append(h('p', { class: 'alert', role: 'alert' }, `Non riesco a collegarmi al viaggio. Controlla la connessione e tocca Riprova. (${err.code || err.message})`),
         h('button', { class: 'btn btn--secondary btn--block', type: 'button', onclick: load }, 'Riprova'));
       return;
     }

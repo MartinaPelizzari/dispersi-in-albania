@@ -17,9 +17,23 @@ function uid() {
   uidPromise ||= (async () => {
     await auth.authStateReady();
     if (!auth.currentUser) await signInAnonymously(auth);
+    await auth.currentUser.getIdToken(); // il "lasciapassare" deve essere pronto prima della prima lettura
     return auth.currentUser.uid;
-  })();
+  })().catch((e) => { uidPromise = null; throw e; }); // se l'accesso fallisce (rete), "Riprova" lo ritenta davvero
   return uidPromise;
+}
+
+// Subito dopo l'accesso anonimo, su telefoni e reti lente Firestore può partire senza il lasciapassare
+// e ricevere permission-denied: aspetta, rinnova il lasciapassare e riprova (al massimo 3 tentativi in tutto).
+async function authed(fn) {
+  for (let i = 0; ; i++) {
+    await uid();
+    try { return await fn(); } catch (e) {
+      if (!denied(e) || i >= 2) throw e;
+      try { await auth.currentUser?.getIdToken(true); } catch { uidPromise = null; }
+      await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+    }
+  }
 }
 
 const tripRef = (c) => doc(db, 'trips', c);
@@ -38,8 +52,7 @@ const clean = (x) => JSON.parse(JSON.stringify(x)); // Firestore rifiuta i valor
 export default {
   // Il viaggio è uno solo: lo crea il primo che entra (le regole accettano solo nomi e orari fissi)
   async ensureTrip(code) {
-    await uid();
-    if ((await getDoc(tripRef(code))).exists()) return;
+    if ((await authed(() => getDoc(tripRef(code)))).exists()) return;
     const shifts = {};
     for (const [k, v] of Object.entries(CONFIG.shifts)) {
       shifts[k] = { start: Timestamp.fromDate(new Date(v.start)), end: Timestamp.fromDate(new Date(v.end)) };
@@ -52,7 +65,7 @@ export default {
   async peekTrip(code) {
     await this.ensureTrip(code);
     const seats = {};
-    (await getDocs(collection(db, 'trips', code, 'seats'))).forEach((d) => { seats[d.id] = d.data(); });
+    (await authed(() => getDocs(collection(db, 'trips', code, 'seats')))).forEach((d) => { seats[d.id] = d.data(); });
     return { names: CONFIG.people, seats };
   },
 
@@ -63,7 +76,7 @@ export default {
     const hash = await pinHash(code, seat, pin);
     const memberRef = sub(code, 'members', me);
     const seatRef = sub(code, 'seats', seat);
-    const [m, s] = await Promise.all([getDoc(memberRef), getDoc(seatRef)]);
+    const [m, s] = await authed(() => Promise.all([getDoc(memberRef), getDoc(seatRef)]));
     try {
       if (m.exists()) {
         if (m.data().seat !== seat) throw fail('other-seat', 'Questo dispositivo ha già scelto un altro posto in questo viaggio.');
