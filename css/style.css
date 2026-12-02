@@ -1127,3 +1127,7 @@ input:not([type="radio"]):not([type="checkbox"]), select, textarea { min-width: 
 input[type="time"], input[type="date"] { -webkit-appearance: none; appearance: none; display: block; }
 input[type="time"]::-webkit-date-and-time-value { text-align: left; }
 .btn { max-width: 100%; white-space: normal; }
+
+/* Dopo il cambio di pagina il focus va al contenuto (main o al titolo con tabindex="-1"): su Safari questo
+   faceva comparire il contorno blu di :focus-visible intorno a tutta la sezione. Il contorno resta sui comandi. */
+main:focus, main:focus-visible, [tabindex="-1"]:focus, [tabindex="-1"]:focus-visible { outline: none; box-shadow: none; }
