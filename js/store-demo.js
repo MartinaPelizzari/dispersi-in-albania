@@ -4,7 +4,7 @@
 import { CONFIG } from './config.js';
 import { demoKeysToClear, DEMO_VERSION_KEY, localKey } from './keys.js';
 import { now } from './clock.js';
-import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canAccessChat, validChat, canReadAlts, canWriteAlts, validAlts, canVoteMeal, validMealOptions, validStop, canVoteSwap, canApplySwap, withVote, sameBasis, scheduleShifts, pinHash, fail, SEATS } from './logic.js';
+import { drawAssignments, canReadAssign, canReadPlan, canReadHandoff, canReadMeal, canWriteMeal, canAccessChat, validChat, canReadAlts, canWriteAlts, validAlts, canVoteMeal, validMealOptions, validStop, canVoteSwap, canApplySwap, anyUnlocked, canVoteUnlock, withUnlock, canCreatePlace, canEditPlace, canPickPlace, canDeletePlace, withVote, sameBasis, scheduleShifts, pinHash, fail, SEATS } from './logic.js';
 
 // Versione del formato dei dati demo: se cambia, lo stato vecchio (con tutte le assegnazioni in chiaro) viene svuotato.
 const VERSION = '5';
@@ -27,7 +27,7 @@ const need = (code) => {
   if (!t) {
     t = {
       trip: { names: CONFIG.people, shifts: CONFIG.shifts, votes: {}, createdAt: now().toISOString() },
-      seats: {}, pins: {}, draw: null, assign: null, summary: {}, sched: null, slots: null, plans: {}, alts: {}, handoffs: {}, meals: {}, usage: {},
+      seats: {}, pins: {}, draw: null, assign: null, summary: {}, sched: null, slots: null, plans: {}, alts: {}, handoffs: {}, meals: {}, usage: {}, tirana: {},
     };
     write(code, t);
   }
@@ -110,7 +110,7 @@ export default {
   // Scambio dei turni: stesse condizioni delle regole su reschedule/proposal, slot e schedule/result
   async proposeSwap(code, p) {
     const t = need(code);
-    if (!t.sched || now() >= new Date(t.trip.shifts.satA.start)) throw fail('denied', 'Non si può più proporre uno scambio.');
+    if (!t.sched || now() >= new Date(t.trip.shifts.satA.start) || anyUnlocked(t.trip.unlock)) throw fail('denied', 'Non si può più proporre uno scambio.');
     if (t.reschedule && sameBasis(t.reschedule.basis, p.basis)) throw fail('denied', 'La proposta c\'è già.');
     t.reschedule = { basis: p.basis, gain: p.gain, driveSaved: p.driveSaved, overSaved: p.overSaved, votes: [], at: now().toISOString() };
     write(code, t);
@@ -119,7 +119,7 @@ export default {
   async voteSwap(code, seat, on, basis) {
     const t = need(code);
     if (!t.reschedule || !sameBasis(t.reschedule.basis, basis)) throw fail('changed', 'La proposta è cambiata: rivedila e vota di nuovo.');
-    if (!canVoteSwap({ viewer: seat, proposal: t.reschedule, now: now(), deadline: t.trip.shifts.satA.start })) throw fail('denied', 'Non puoi più votare: la proposta è cambiata o è scaduta.');
+    if (!canVoteSwap({ viewer: seat, proposal: t.reschedule, now: now(), deadline: t.trip.shifts.satA.start, unlock: t.trip.unlock })) throw fail('denied', 'Non puoi più votare: la proposta è cambiata o è scaduta.');
     t.reschedule.votes = withVote(t.reschedule.votes, seat, on);
     write(code, t);
   },
@@ -127,7 +127,7 @@ export default {
   async applySwap(code, proposal, handoffs) {
     const t = need(code);
     const p = t.reschedule;
-    if (!canApplySwap({ viewer: 'demo', proposal: p, now: now(), deadline: t.trip.shifts.satA.start }) || !sameBasis(p.basis, proposal.basis)) throw fail('denied', 'Lo scambio non è più applicabile.');
+    if (!canApplySwap({ viewer: 'demo', proposal: p, now: now(), deadline: t.trip.shifts.satA.start, unlock: t.trip.unlock }) || !sameBasis(p.basis, proposal.basis)) throw fail('denied', 'Lo scambio non è più applicabile.');
     t.slots = scheduleShifts(p.basis).slots;
     t.sched = { ...t.sched, basis: p.basis };
     p.applied = true;
@@ -151,36 +151,36 @@ export default {
 
   async getAssign(code, owner, viewer) {
     const t = need(code);
-    const ok = canReadAssign({ viewer, owner, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
+    const ok = canReadAssign({ viewer, owner, slots: t.slots, votes: t.trip.votes, unlock: t.trip.unlock });
     return ok && t.assign?.[owner] ? { assign: t.assign[owner] } : { secret: true };
   },
 
   async getSlot(code, owner, viewer) {
     const t = need(code);
-    const ok = canReadAssign({ viewer, owner, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
+    const ok = canReadAssign({ viewer, owner, slots: t.slots, votes: t.trip.votes, unlock: t.trip.unlock });
     return ok && t.slots?.[owner] ? { slot: t.slots[owner] } : { secret: true };
   },
 
   async getPlan(code, owner, viewer) {
     const t = need(code);
-    const ok = canReadPlan({ viewer, owner, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
+    const ok = canReadPlan({ viewer, owner, slots: t.slots, votes: t.trip.votes, unlock: t.trip.unlock });
     if (!ok) return { secret: true };
     return { plan: t.plans[owner] || null };
   },
 
-  async savePlan(code, seat, stops) {
+  async savePlan(code, seat, stops, manualOrder = false) {
     const t = need(code);
     const sh = t.slots?.[seat]?.shift;
     if (sh && now() >= new Date(t.trip.shifts[sh].end)) throw fail('closed', 'Il turno è finito: il piano non si può più modificare.');
     if (!Array.isArray(stops) || stops.length > 12 || !stops.every(validStop)) throw fail('invalid', 'Le tappe non sono valide: il costo di ogni tappa va da 0 a 500 euro.');
-    t.plans[seat] = { stops, updatedAt: now().toISOString() };
+    t.plans[seat] = { stops, ...(manualOrder ? { manualOrder: true } : {}), updatedAt: now().toISOString() };
     write(code, t);
   },
 
   // Alternative al piano principale (stessi permessi di alts/{s} nelle regole)
   async getAlts(code, owner, viewer) {
     const t = need(code);
-    if (!canReadAlts({ viewer, owner, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts })) return { secret: true };
+    if (!canReadAlts({ viewer, owner, slots: t.slots, votes: t.trip.votes, unlock: t.trip.unlock })) return { secret: true };
     return { alts: t.alts?.[owner]?.items || null };
   },
 
@@ -218,11 +218,67 @@ export default {
     write(code, t);
   },
 
+  // Sblocco di un turno a voto (specchio delle regole: dopo l'assegnazione, solo il proprio posto, non ritirabile oltre 2 voti)
+  async voteUnlock(code, seat, shift, on) {
+    const t = need(code);
+    if (!canVoteUnlock({ viewer: seat, shift, unlock: t.trip.unlock, on, scheduled: !!t.sched })) {
+      throw fail('denied', on ? 'Non riesco a dare il via: i turni non sono ancora assegnati.' : 'Il voto non si può più ritirare: il turno è già sbloccato.');
+    }
+    t.trip.unlock = withUnlock(t.trip.unlock, shift, seat, on);
+    write(code, t);
+  },
+
+  // Giornata a Tirana insieme
+  watchTirana(code, cb) {
+    const emit = () => cb({ places: Object.entries(need(code).tirana || {}).map(([id, p]) => ({ ...p, id })) });
+    window.addEventListener('dispersi-demo', emit);
+    window.addEventListener('storage', emit);
+    emit();
+    return () => { window.removeEventListener('dispersi-demo', emit); window.removeEventListener('storage', emit); };
+  },
+
+  async savePlace(code, seat, id, place) {
+    const t = need(code);
+    t.tirana ||= {};
+    const old = t.tirana[id];
+    const next = { ...place, by: seat, at: now().toISOString(), ...(old ? { created: old.created } : { created: now().toISOString() }) };
+    delete next.id;
+    if (!(old ? canEditPlace({ viewer: seat, old, place: next }) : canCreatePlace({ viewer: seat, place: next }))) throw fail('denied', 'Non riesco a salvare il posto: non è tuo o i dati non sono validi.');
+    t.tirana[id] = next;
+    write(code, t);
+  },
+
+  async updatePlace(code, id, patch, seat) {
+    const t = need(code);
+    const old = t.tirana?.[id];
+    const next = { ...old, ...patch, at: now().toISOString() };
+    for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
+    if (!old || !canEditPlace({ viewer: seat ?? currentSeat(), old, place: next })) throw fail('denied', 'Non riesco a salvare il posto: non è tuo o i dati non sono validi.');
+    t.tirana[id] = next;
+    write(code, t);
+  },
+
+  async pickPlace(code, id, on, seat) {
+    const t = need(code);
+    const old = t.tirana?.[id];
+    const next = old && { ...old, picked: !!on };
+    if (!canPickPlace({ viewer: seat ?? currentSeat(), old, place: next })) throw fail('denied', 'Non riesco a cambiare la scelta.');
+    t.tirana[id] = next;
+    write(code, t);
+  },
+
+  async deletePlace(code, id, seat) {
+    const t = need(code);
+    if (!canDeletePlace({ viewer: seat ?? currentSeat(), old: t.tirana?.[id] })) throw fail('denied', 'Puoi togliere solo i posti che hai aggiunto tu.');
+    delete t.tirana[id];
+    write(code, t);
+  },
+
   // `seat` (4° argomento) serve solo alla demo: nel backend vero chi guarda è l'utente autenticato
   watchMeal(code, id, cb, seat) {
     const emit = () => {
       const t = need(code);
-      const ok = canReadMeal({ viewer: seat, id, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts });
+      const ok = canReadMeal({ viewer: seat, id, slots: t.slots, votes: t.trip.votes, unlock: t.trip.unlock });
       cb(ok ? { meal: t.meals?.[id] || null } : { secret: true });
     };
     window.addEventListener('dispersi-demo', emit);
@@ -245,7 +301,7 @@ export default {
   async voteMeal(code, id, seat, idx) {
     const t = need(code);
     const m = t.meals?.[id];
-    if (!m || !canVoteMeal({ viewer: seat, seat, id, idx, n: m.options.length, slots: t.slots, votes: t.trip.votes, now: now(), shifts: t.trip.shifts })) {
+    if (!m || !canVoteMeal({ viewer: seat, seat, id, idx, n: m.options.length, slots: t.slots, votes: t.trip.votes, unlock: t.trip.unlock })) {
       throw fail('denied', 'Non puoi votare ora.');
     }
     m.votes[seat] = idx;

@@ -6,7 +6,7 @@ import { localKey } from '../keys.js';
 import { now } from '../clock.js';
 import {
   shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, planTimeline, planSummary, durationWarnings, fmtDur,
-  cellPoint, planCost, toCost, STOP_COST_MAX, bestOrder, judgePlan, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, A_START, B_START, A_END, B_END,
+  cellPoint, planCost, toCost, STOP_COST_MAX, bestOrder, judgePlan, startPoint, planLinks, MAPS_NOTE, mapsNoteNeeded, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, A_START, B_START, A_END, B_END,
 } from '../logic.js';
 import { ZONES, classify, haversine } from '../zone.js';
 import { placesOf } from '../places.js';
@@ -27,6 +27,9 @@ export function mount(root, ctx) {
   let alts = [];       // alternative: [{ title, stops }], al massimo ALTS_MAX
   let tab = 0;         // 0 = piano principale, n = alternativa n
   let stops = mainStops;
+  let manualMain = false; // piano principale con l'ordine messo a mano (manualOrder nel piano); per le alternative è alts[n].manualOrder
+  let orderInfo = null;   // { driveMin } dell'ultimo ordine ottimizzato, per la riga "Ordine ottimizzato"
+  let orderSeq = 0;
   let dirtyMain = false;
   let dirtyAlts = false;
   let altsOk = true;   // falso se la lettura delle alternative è fallita: meglio non salvarne di nuove che sovrascrivere quelle che ci sono
@@ -56,6 +59,8 @@ export function mount(root, ctx) {
     const ho = day && part === 'B' && st.handoffs?.[day] && st.handoffs[day].label !== 'Nessun piano' ? st.handoffs[day] : null;
     return { st, shiftKey, part, day, shift, scheduled, ready, closed, locked, ho };
   };
+  // Punto di partenza del piano: A da casa; B dal pranzo vincitore o dall'area della consegna, altrimenti da casa (anche a turno non noto)
+  const fromPoint = (m) => startPoint({ part: m.part, lunch, handoffPoint: m.ho ? cellPoint({ lat: m.ho.cellLat, lng: m.ho.cellLng }) : null });
   const keyOf = (m) => JSON.stringify([m.shiftKey, m.ready, m.ho && [m.ho.end, m.ho.cellLat, m.ho.cellLng]]);
 
   const view = h('div', { class: 'split' });
@@ -84,27 +89,33 @@ export function mount(root, ctx) {
   const plainStop = (s) => ({ name: s.name, lat: s.lat, lng: s.lng, dur: s.dur, tag: s.tag, note: s.note, check: s.check, ...(s.cost > 0 ? { cost: toCost(s.cost) } : {}) });
   const plainOf = (list) => list.map(plainStop);
   const plain = () => plainOf(stops);
-  const altsPlain = () => alts.map((a) => ({ title: a.title.trim() || a.title, stops: plainOf(a.stops) }));
+  const altsPlain = () => alts.map((a) => ({ title: a.title.trim() || a.title, stops: plainOf(a.stops), ...(a.manualOrder ? { manualOrder: true } : {}) }));
+  const isManual = () => (tab ? alts[tab - 1]?.manualOrder === true : manualMain);
+  const setManual = (on) => { if (tab) { if (on) alts[tab - 1].manualOrder = true; else delete alts[tab - 1].manualOrder; } else manualMain = !!on; };
+  const mainDraft = () => ({ stops: plainOf(mainStops), ...(manualMain ? { manualOrder: true } : {}) });
   const fullStop = (s) => ({ dur: 60, tag: '', note: '', ...s });
+  const altOf = (a) => ({ title: String(a.title || ''), stops: (a.stops || []).map(fullStop), ...(a.manualOrder === true ? { manualOrder: true } : {}) });
   const isDirty = () => (tab ? dirtyAlts : dirtyMain);
   const persist = (key, on, value) => { try { if (on) localStorage.setItem(key, JSON.stringify(value())); else localStorage.removeItem(key); } catch { /* niente */ } };
   const setDirty = (d) => {
-    if (tab) { dirtyAlts = d; persist(altsDraftKey, d, altsPlain); } else { dirtyMain = d; persist(draftKey, d, () => plainOf(mainStops)); }
+    if (tab) { dirtyAlts = d; persist(altsDraftKey, d, altsPlain); } else { dirtyMain = d; persist(draftKey, d, mainDraft); }
     saveBar.dataset.dirty = String(d);
   };
   const readDraft = (key) => { try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; } };
   const dropDraft = (key) => { try { localStorage.removeItem(key); } catch { /* niente */ } };
   function restoreDraft() {
     let restored = false;
-    const list = readDraft(draftKey);
-    if (list !== null) {
-      if (!Array.isArray(list) || mode().locked || JSON.stringify(list) === JSON.stringify(plainOf(mainStops))) dropDraft(draftKey);
-      else { mainStops = list.map(fullStop); stops = mainStops; dirtyMain = true; restored = true; }
+    const raw = readDraft(draftKey); // bozza: lista di tappe (vecchio formato) oppure { stops, manualOrder }
+    const list = Array.isArray(raw) ? raw : raw?.stops ?? null;
+    const man = !Array.isArray(raw) && raw?.manualOrder === true;
+    if (raw !== null) {
+      if (!Array.isArray(list) || mode().locked || (JSON.stringify(list) === JSON.stringify(plainOf(mainStops)) && man === manualMain)) dropDraft(draftKey);
+      else { mainStops = list.map(fullStop); manualMain = man; stops = mainStops; dirtyMain = true; restored = true; }
     }
     const al = readDraft(altsDraftKey);
     if (al !== null) {
       if (!validAlts(al) || mode().closed || JSON.stringify(al) === JSON.stringify(altsPlain())) dropDraft(altsDraftKey);
-      else { alts = al.map((a) => ({ title: a.title, stops: a.stops.map(fullStop) })); dirtyAlts = true; restored = true; }
+      else { alts = al.map(altOf); dirtyAlts = true; restored = true; }
     }
     if (restored) {
       notice.textContent = 'Ho ripristinato le modifiche che non avevi ancora salvato. Controllale e salva.';
@@ -112,7 +123,12 @@ export function mount(root, ctx) {
     }
     return restored;
   }
-  const changed = () => { setDirty(true); renderList(); scheduleEval(); };
+  // Ogni cambiamento riordina da solo le tappe, se l'ordine è automatico; una mossa a mano lo spegne (moved = true)
+  const changed = (moved = false) => {
+    if (moved && !isManual()) setManual(true);
+    setDirty(true); renderList(); scheduleEval();
+    if (!moved) autoOrder();
+  };
 
   function addStop(p, check) {
     const stop = { name: p.name, lat: Number(p.lat.toFixed(5)), lng: Number(p.lng.toFixed(5)), dur: p.dur || 60, tag: p.tag || '', note: p.note || '', check: check.level };
@@ -162,6 +178,63 @@ export function mount(root, ctx) {
     h('select', { id, disabled, onchange }, options.map(([v, t]) => h('option', { value: v, selected: String(v) === String(value) }, t))),
   ];
 
+  // Interruttore "Ordine automatico" per il piano o l'alternativa che si sta guardando
+  function orderBox(m) {
+    const manual = isManual();
+    const toggle = (on) => {
+      if (on) { setManual(false); setDirty(true); renderList(); autoOrder(true); } else { setManual(true); setDirty(true); renderList(); }
+    };
+    return h('div', { class: 'order-box', 'data-manual': String(manual) },
+      h('label', { class: 'switch' },
+        h('input', { type: 'checkbox', role: 'switch', checked: !manual, disabled: m.locked, onchange: (e) => toggle(e.target.checked) }),
+        h('span', null, 'Ordine automatico')),
+      manual
+        ? h('p', { class: 'hint' }, 'Ordine manuale. ', m.locked || stops.length < 2 ? null : h('button', { class: 'btn btn--ghost btn--sm', type: 'button', onclick: () => toggle(true) }, 'Torna all\'automatico'))
+        : h('p', { class: 'hint', role: 'status' }, orderInfo && stops.length ? `Ordine ottimizzato: ${orderInfo.driveMin} minuti di guida` : 'Le tappe si mettono nell\'ordine migliore da sole.'));
+  }
+
+  // Riordino automatico (silenzioso): ordine migliore con luce e sera; a turno noto non si adotta se peggiora il giudizio
+  async function autoOrder(force = false) {
+    const seq = ++orderSeq;
+    const m = mode();
+    if (m.locked || isManual() || !stops.length) { orderInfo = null; return; }
+    const list = stops;
+    const r = bestOrder(list, fromPoint(m), m.part === 'B' ? B_START : A_START, undefined, { part: m.part === 'B' ? 'B' : m.part === 'A' ? 'A' : null });
+    let apply = r.gainMin >= 1 && list.length >= 2;
+    if (apply && m.scheduled) {
+      try {
+        const ordered = r.order.map((i) => list[i]);
+        const [a0, a1] = await Promise.all([measure(list), measure(ordered)]);
+        const rank = { verde: 0, giallo: 1, rosso: 2 };
+        const j0 = judgePlan({ part: m.part, stops: list, timeline: a0.tl, backMin: a0.back.min });
+        const j1 = judgePlan({ part: m.part, stops: ordered, timeline: a1.tl, backMin: a1.back.min });
+        if (rank[j1.level] > rank[j0.level]) apply = false;
+      } catch { /* senza tempi di guida si procede con la stima */ }
+    }
+    if (seq !== orderSeq || list !== stops || isManual()) return;
+    orderInfo = { driveMin: apply ? r.driveMin : r.baseDriveMin };
+    if (apply) {
+      list.splice(0, list.length, ...r.order.map((i) => list[i]));
+      setDirty(true); renderList(); scheduleEval();
+    } else if (force || list.length) renderList();
+  }
+
+  // "Apri in Google Maps": turno A parte da casa, altrimenti senza origine (Google usa la posizione attuale)
+  const linkBox = h('section', { class: 'card stack maps-box' });
+  function renderLinks() {
+    clear(linkBox);
+    const m = mode();
+    const links = planLinks(stops, { part: m.part });
+    linkBox.hidden = !links.length;
+    if (!links.length) return;
+    linkBox.append(h('h2', null, 'Apri in Google Maps'),
+      h('p', { class: 'hint' }, m.part === 'A' ? 'Parte da casa e arriva all\'ultima tappa.' : 'Parte dalla tua posizione e arriva all\'ultima tappa.'),
+      ...links.map((l) => h('div', { class: 'maps-part' },
+        h('a', { class: 'btn btn--secondary btn--sm', href: l.url, target: '_blank', rel: 'noopener' }, icon('ExternalLink', { size: 16 }), l.parts > 1 ? `Apri in Google Maps, parte ${l.part}` : 'Apri in Google Maps'),
+        h('span', { class: 'hint' }, `${l.parts > 1 ? `Parte ${l.part}: ` : ''}${stops.slice(l.from - 1, l.to).map((x) => x.name).join(' → ')}`),
+        mapsNoteNeeded(l) ? h('span', { class: 'hint' }, `${MAPS_NOTE}.`) : null)));
+  }
+
   function renderList() {
     const m = mode();
     clear(listBox);
@@ -173,8 +246,8 @@ export function mount(root, ctx) {
         h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: () => ctx.go('/chat') }, icon('Sparkles', { size: 16 }), 'Chiedi all\'AI')));
     } else {
       const first = m.part === 'B'
-        ? (lunch ? `Parti alle ${fmtHM(B_START)} dal pranzo${lunch.final ? '' : ' più votato finora'}: ${lunch.name}` : m.ho ? `Parti alle ${fmtHM(B_START)} dall'area di ${m.ho.label}, dove finisce la mattina` : `Parti alle ${fmtHM(B_START)} (da Tirana, finché la mattina non indica dove finisce)`)
-        : (m.scheduled ? `Parti da Tirana alle ${fmtHM(A_START)}` : 'Partenza: da Tirana (mattina) o dal posto del pranzo (pomeriggio)');
+        ? (lunch ? `Parti alle ${fmtHM(B_START)} dal pranzo${lunch.final ? '' : ' più votato finora'}: ${lunch.name}` : m.ho ? `Parti alle ${fmtHM(B_START)} dall'area di ${m.ho.label}, dove finisce la mattina` : `Parti alle ${fmtHM(B_START)} (da casa, finché la mattina non indica dove finisce)`)
+        : (m.scheduled ? `Parti da casa alle ${fmtHM(A_START)}` : `Parti da casa alle ${fmtHM(A_START)} (mattina) o dal posto del pranzo alle ${fmtHM(B_START)} (pomeriggio)`);
       const last = m.part === 'A' ? `Fine turno, ${fmtHM(A_END)}: pranzo insieme lì vicino` : m.part === 'B' ? `Fine turno, ${fmtHM(B_END)}: cena insieme` : 'Fine del piano: l\'app deciderà il turno';
       let fresh = null;
       const items = stops.map((s, i) => {
@@ -196,18 +269,19 @@ export function mount(root, ctx) {
             h('input', { id: `o${i}`, class: 'input--quiet', type: 'text', value: s.note, disabled: m.locked, placeholder: 'Note (cosa vedere, cosa fare...)', onchange: (e) => { s.note = e.target.value; setDirty(true); } }),
             m.locked ? null : h('div', { class: 'row between' },
               h('span', { class: 'stop-move' },
-                h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': `Sposta su ${s.name}`, disabled: i === 0, onclick: () => { [stops[i - 1], stops[i]] = [stops[i], stops[i - 1]]; changed(); } }, icon('ChevronUp')),
-                h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': `Sposta giù ${s.name}`, disabled: i === stops.length - 1, onclick: () => { [stops[i + 1], stops[i]] = [stops[i], stops[i + 1]]; changed(); } }, icon('ChevronDown'))),
+                h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': `Sposta su ${s.name}`, disabled: i === 0, onclick: () => { [stops[i - 1], stops[i]] = [stops[i], stops[i - 1]]; changed(true); } }, icon('ChevronUp')),
+                h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': `Sposta giù ${s.name}`, disabled: i === stops.length - 1, onclick: () => { [stops[i + 1], stops[i]] = [stops[i], stops[i + 1]]; changed(true); } }, icon('ChevronDown'))),
               h('button', { class: 'btn btn--ghost btn--icon is-danger tl-remove', type: 'button', 'aria-label': `Togli ${s.name}`, onclick: () => { stops.splice(i, 1); changed(); } }, icon('Trash2')))));
         if (s === focusStop) fresh = li;
         return li;
       });
-      listBox.append(h('ol', { class: 'timeline timeline--edit', 'data-zone': zone }, marker('House', first), items, marker('Car', last)));
-      if (!m.locked && stops.length >= 2) listBox.append(h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: reorder }, icon('Route', { size: 16 }), 'Riordina le tappe'));
+      listBox.append(orderBox(m), h('ol', { class: 'timeline timeline--edit', 'data-zone': zone }, marker('House', first), items, marker('Car', last)));
+      if (!m.locked && isManual() && stops.length >= 2) listBox.append(h('button', { class: 'btn btn--secondary btn--sm', type: 'button', onclick: reorder }, icon('Route', { size: 16 }), 'Riordina le tappe'));
       if (fresh) { fresh.querySelector('select').focus(); focusStop = null; }
     }
     drawMap();
     renderBar();
+    renderLinks();
   }
 
   function drawMap() {
@@ -237,7 +311,7 @@ export function mount(root, ctx) {
     return driveMemo.get(k);
   }
 
-  // Guida tra tappe, riassunto e (se il turno è noto) orari calcolati. appr = guida da Tirana alla prima tappa
+  // Guida tra tappe, riassunto e (se il turno è noto) orari calcolati. appr = guida da casa alla prima tappa
   async function measure(list = stops) {
     const stops = list; // le misure valgono per la lista data (principale o alternativa)
     const m = mode();
@@ -249,14 +323,13 @@ export function mount(root, ctx) {
     let back = null;
     let appr = null;
     if (stops.length) {
-      appr = await drive(CONFIG.center, stops[0]);
-      back = await drive(stops.at(-1), CONFIG.center);
+      appr = await drive(CONFIG.home, stops[0]);
+      back = await drive(stops.at(-1), CONFIG.home);
       approx ||= appr.approx || back.approx;
     }
     if (m.scheduled && stops.length) {
       const startMin = m.part === 'A' ? A_START : B_START;
-      const from = m.part === 'B' ? (lunch || (m.ho ? cellPoint({ lat: m.ho.cellLat, lng: m.ho.cellLng }) : CONFIG.center)) : CONFIG.center;
-      const first = m.part === 'B' ? await drive(from, stops[0]) : appr;
+      const first = m.part === 'B' ? await drive(fromPoint(m), stops[0]) : appr;
       approx ||= first.approx;
       tl = planTimeline(stops, startMin, [Math.round(first.min), ...between]);
     }
@@ -292,11 +365,11 @@ export function mount(root, ctx) {
       const dw = durationWarnings(r.summary.durMin, r.appr.min);
       warnings.push(...dw);
       if (tab === 0) fits = fitsAny(r);
-      out.push(h('p', { class: 'hint' }, `Da Tirana alla prima tappa: circa ${Math.round(r.appr.min)} minuti; in tutto, viaggi compresi, ${fmtDur(r.appr.min + r.summary.durMin)}. Ideale: 3-3,5 ore, massimo 4. Di pomeriggio la luce c'è solo fino alle ${fmtHM(SUNSET)}.`));
+      out.push(h('p', { class: 'hint' }, `Da casa alla prima tappa: circa ${Math.round(r.appr.min)} minuti; in tutto, viaggi compresi, ${fmtDur(r.appr.min + r.summary.durMin)}. Ideale: 3-3,5 ore, massimo 4. Di pomeriggio la luce c'è solo fino alle ${fmtHM(SUNSET)}.`));
     } else {
       if (tab === 0) fits = true;
       const end = r.tl.end;
-      out.push(h('p', null, `Fine stimata: ${fmtHM(Math.round(end))}. Rientro a Tirana dall'ultima tappa: circa ${Math.round(r.back.min)} minuti.`));
+      out.push(h('p', null, `Fine stimata: ${fmtHM(Math.round(end))}. Rientro a casa dall'ultima tappa: circa ${Math.round(r.back.min)} minuti.`));
       warnings.push(...checkConstraints({ kind: m.part, endMin: end, driveMin: r.back.min }).warnings);
       stops.forEach((s, i) => {
         const t = r.tl.items[i];
@@ -317,8 +390,8 @@ export function mount(root, ctx) {
 
   // ---------- Salvataggio, "pronto" e passaggio di consegne ----------
   // Scrive il piano principale con il percorso di sempre: plans/{s}; se è pronto o già assegnato aggiorna anche riassunto e consegne
-  async function commitMain(list, m) {
-    await ctx.store.savePlan(ctx.code, ctx.seat, list);
+  async function commitMain(list, m, manual = manualMain) {
+    await ctx.store.savePlan(ctx.code, ctx.seat, list, manual);
     if (list.length && (m.ready || m.scheduled)) {
       const r = await measure(list);
       await ctx.store.saveSummary(ctx.code, ctx.seat, r.summary);
@@ -375,7 +448,7 @@ export function mount(root, ctx) {
   function addAlt() {
     if (alts.length >= ALTS_MAX || mode().closed) return;
     if (!altsOk) { note('Non riesco a leggere le tue alternative adesso: ricarica la pagina prima di aggiungerne.'); return; }
-    alts.push({ title: nextAltTitle(), stops: [] });
+    alts.push({ title: nextAltTitle(), stops: [] }); // ordine automatico di default
     showTab(alts.length);
     setDirty(true);
     altBox.querySelector('input')?.focus();
@@ -402,15 +475,16 @@ export function mount(root, ctx) {
     const alt = alts[idx];
     if (!alt || m.closed) return;
     if (!alt.stops.length) { note('Questa alternativa è ancora vuota: aggiungi qualche tappa prima di renderla principale.'); return; }
-    const r = swapWithMain(plainOf(mainStops), altsPlain(), idx);
+    const r = swapWithMain(plainOf(mainStops), altsPlain(), idx, manualMain);
     if (!(await ask(`"${alt.title}" diventa il tuo piano principale${m.scheduled ? ': riassunto e passaggio di consegne si aggiornano' : ''}. Il piano principale di adesso va al suo posto tra le alternative.`, { ok: 'Rendi principale' }))) return;
     note('');
     try {
       if (m.ready && !m.scheduled && !fitsAny(await measure(r.main))) { note('Questo piano non entra in nessun turno (4 ore, guida compresa): accorcialo prima di renderlo principale.'); return; }
-      const extra = await commitMain(r.main, m);
+      const extra = await commitMain(r.main, m, r.mainManual);
       mainStops = r.main.map(fullStop);
+      manualMain = r.mainManual;
       dirtyMain = false; persist(draftKey, false);
-      alts = r.items.map((a) => ({ title: a.title, stops: a.stops.map(fullStop) }));
+      alts = r.items.map(altOf);
       try { await writeAlts(r.items); } catch (e) { // il principale è già cambiato: le alternative restano in bozza, da salvare di nuovo
         dirtyAlts = true; persist(altsDraftKey, true, altsPlain);
         showTab(0);
@@ -461,8 +535,7 @@ export function mount(root, ctx) {
     const m = mode();
     if (m.locked || stops.length < 2) return;
     const startMin = m.part === 'B' ? B_START : A_START;
-    const from = m.part === 'B' ? (lunch || (m.ho ? cellPoint({ lat: m.ho.cellLat, lng: m.ho.cellLng }) : CONFIG.center)) : CONFIG.center;
-    const r = bestOrder(stops, from, startMin, undefined, { part: m.part === 'B' ? 'B' : m.part === 'A' ? 'A' : null });
+    const r = bestOrder(stops, fromPoint(m), startMin, undefined, { part: m.part === 'B' ? 'B' : m.part === 'A' ? 'A' : null });
     if (r.gainMin < 5) { note('L\'ordine è già il migliore.', 'alert alert--ok'); return; }
     if (m.scheduled) { // con il turno noto non si propone un ordine che peggiora il giudizio
       try {
@@ -480,7 +553,7 @@ export function mount(root, ctx) {
     const ordered = r.order.map((i) => stops[i]);
     stops.splice(0, stops.length, ...ordered);
     note('Tappe riordinate. Controlla e salva il piano.', 'alert alert--info');
-    changed();
+    changed(true);
   }
 
   function renderTabs() {
@@ -512,7 +585,7 @@ export function mount(root, ctx) {
   }
 
   function showTab(n) {
-    tab = n;
+    tab = n; orderInfo = null;
     stops = n === 0 ? mainStops : alts[n - 1].stops;
     focusStop = null;
     timeline = null;
@@ -526,8 +599,8 @@ export function mount(root, ctx) {
     notice.className = 'alert';
     try {
       const r = await measure();
-      if (!fitsAny(r)) { notice.textContent = `Il piano dura ${fmtDur(r.summary.durMin)}${r.appr.min ? `, più ${Math.round(r.appr.min)} minuti di guida da Tirana` : ''}: non entra in nessun turno (mattina e pomeriggio durano 4 ore, guida compresa). Accorcialo prima di dire che è pronto.`; readyBtn.disabled = false; return; }
-      await ctx.store.savePlan(ctx.code, ctx.seat, plain());
+      if (!fitsAny(r)) { notice.textContent = `Il piano dura ${fmtDur(r.summary.durMin)}${r.appr.min ? `, più ${Math.round(r.appr.min)} minuti di guida da casa` : ''}: non entra in nessun turno (mattina e pomeriggio durano 4 ore, guida compresa). Accorcialo prima di dire che è pronto.`; readyBtn.disabled = false; return; }
+      await ctx.store.savePlan(ctx.code, ctx.seat, plain(), manualMain);
       await ctx.store.saveSummary(ctx.code, ctx.seat, r.summary);
       setDirty(false);
       toast('Piano pronto', { icon: 'Flag' });
@@ -545,14 +618,14 @@ export function mount(root, ctx) {
 
   // Piano A svuotato: il passaggio di consegne precedente non deve restare (le regole non permettono delete)
   async function publishEmptyHandoff() {
-    const r = roundHandoff({ lat: CONFIG.center.lat, lng: CONFIG.center.lng, km: 0, min: 0, endMin: A_END });
+    const r = roundHandoff({ lat: CONFIG.home.lat, lng: CONFIG.home.lng, km: 0, min: 0, endMin: A_END });
     await ctx.store.saveHandoff(ctx.code, mode().day, { ...r, label: 'Nessun piano' });
     return ' Chi guida dopo di te vede che non c\'è ancora un piano.';
   }
 
   async function publishHandoff(r, list = stops) {
     const last = list.at(-1);
-    const [d, label] = await Promise.all([drive(CONFIG.center, last), geo.reverseLabel(last.lat, last.lng)]);
+    const [d, label] = await Promise.all([drive(CONFIG.home, last), geo.reverseLabel(last.lat, last.lng)]);
     const out = roundHandoff({ lat: last.lat, lng: last.lng, km: d.km, min: d.min, endMin: r.tl.end });
     await ctx.store.saveHandoff(ctx.code, mode().day, { ...out, label: label.slice(0, 40) });
     return ` Chi guida dopo di te vede solo un'area approssimata (${label}) e l'orario di consegna${out.late ? `, con l'avviso che finisci dopo le ${fmtHM(A_END)}` : ''}.`;
@@ -609,7 +682,7 @@ export function mount(root, ctx) {
         verdictBox,
         h('p', { class: 'secret-note' }, 'Solo tu vedi queste tappe, fino alla rivelazione.')),
       tabsBox, altBox, listBox, searchBox),
-    h('div', { class: 'split-aside' }, h('div', { class: 'map-card', 'data-zone': zone }, mapBox), constraintBox, notice, saveBar));
+    h('div', { class: 'split-aside' }, h('div', { class: 'map-card', 'data-zone': zone }, mapBox), linkBox, constraintBox, notice, saveBar));
   // Il pranzo vincitore (se visibile) è il punto di partenza del turno B
   function syncLunch() {
     const m = mode();
@@ -635,8 +708,8 @@ export function mount(root, ctx) {
   listBox.prepend(h('span', { class: 'skeleton skeleton--card' }));
 
   Promise.all([ctx.store.getPlan(ctx.code, ctx.seat, ctx.seat), ctx.store.loadAlts(ctx.code, ctx.seat).catch(() => { altsOk = false; return []; })]).then(([r, saved]) => {
-    if (r.plan?.stops) { mainStops = r.plan.stops.map(fullStop); stops = mainStops; }
-    alts = (Array.isArray(saved) ? saved : []).map((a) => ({ title: String(a.title || ''), stops: (a.stops || []).map(fullStop) }));
+    if (r.plan?.stops) { mainStops = r.plan.stops.map(fullStop); stops = mainStops; manualMain = r.plan.manualOrder === true; } // senza il campo: ordine automatico
+    alts = (Array.isArray(saved) ? saved : []).map(altOf);
     restoreDraft();
     const proposed = takeProposal();
     renderTabs(); renderAltPanel(); renderSearch();

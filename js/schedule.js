@@ -8,8 +8,9 @@ import { A_START, scheduleShifts, roundHandoff, cellPoint, estDrive, basisOf, SE
 export async function handoffFor(sm) {
   const start = cellPoint(sm.startCell);
   const end = cellPoint(sm.endCell);
-  const [d, label] = await Promise.all([geo.drive(CONFIG.center, end), geo.reverseLabel(end.lat, end.lng)]);
-  const endMin = A_START + estDrive(CONFIG.center, start) + sm.durMin;
+  // il turno A parte da casa e il punto di consegna si misura da casa
+  const [d, label] = await Promise.all([geo.drive(CONFIG.home, end), geo.reverseLabel(end.lat, end.lng)]);
+  const endMin = A_START + estDrive(CONFIG.home, start) + sm.durMin;
   return { ...roundHandoff({ lat: end.lat, lng: end.lng, km: d.km, min: d.min, endMin }), label: label.slice(0, 40) };
 }
 

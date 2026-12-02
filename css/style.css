@@ -168,7 +168,7 @@ body.has-tabs { padding-bottom: calc(var(--dock-b) + var(--s-6)); }
 
 main { max-width: var(--content); margin: 0 auto; padding: var(--s-4) var(--gutter) var(--s-10); outline: none; }
 @media (min-width: 1024px) {
-  main[data-view="missione"], main[data-view="tappe"], main[data-view="rivela"], main[data-view="ingresso"] { max-width: var(--wide); }
+  main[data-view="tirana"], main[data-view="missione"], main[data-view="tappe"], main[data-view="rivela"], main[data-view="ingresso"] { max-width: var(--wide); }
 }
 
 h1, h2, h3 { margin: 0; color: var(--ink); text-wrap: balance; }
@@ -249,7 +249,7 @@ svg.icon { flex: none; width: 20px; height: 20px; }
 
 nav#tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
-  display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s-1);
+  display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px;
   padding: var(--s-1) var(--s-2) calc(var(--s-1) + var(--safe-b));
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
@@ -1060,3 +1060,23 @@ svg.spin { animation: spin 1s linear infinite; }
 .swap-banner { display: grid; gap: var(--s-3); }
 .swap-banner .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
 .budget-total { display: grid; gap: var(--s-1); }
+
+/* Sblocco dei turni, ordine automatico, link a Google Maps e giornata a Tirana */
+@media (max-width: 1023px) { .tabbtn { font-size: .6875rem; letter-spacing: 0; } }
+.unlock-rows, .tirana-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.unlock-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.unlock-row.is-open { border-color: var(--ok); }
+.unlock-info { display: grid; gap: 2px; min-width: 0; flex: 1 1 12rem; }
+.chip-next { justify-self: start; padding: 2px var(--s-2); border-radius: 999px; background: var(--brand); color: var(--bg); font-size: var(--fs-xs); font-weight: 700; }
+.order-box { display: grid; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: 1px dashed var(--line); border-radius: var(--r-md); }
+.order-box .hint { margin: 0; }
+.switch { display: flex; align-items: center; gap: var(--s-2); min-height: 44px; font-weight: 600; cursor: pointer; }
+.switch input { width: 22px; height: 22px; flex: none; accent-color: var(--brand); }
+.maps-box { gap: var(--s-2); }
+.maps-part { display: grid; gap: var(--s-1); justify-items: start; }
+.maps-part .hint { overflow-wrap: anywhere; }
+.tirana-item { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-md); }
+.tirana-item.is-picked { border-color: var(--brand); background: var(--surface); }
+.tirana-pick span { display: grid; }
+.tirana-dot { stroke: var(--ink-3); fill: var(--surface); fill-opacity: 1; stroke-width: 2; }
+.tirana-dot.is-picked { stroke: var(--brand); fill: var(--brand); }

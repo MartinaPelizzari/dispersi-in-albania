@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, serverTimestamp, Timestamp,
-  collection, getDocs, setLogLevel, arrayUnion, arrayRemove,
+  collection, getDocs, setLogLevel, arrayUnion, arrayRemove, deleteField,
 } from 'firebase/firestore';
 import { CONFIG } from '../js/config.js';
 import { SEATS, pinHash, drawAssignments, roundHandoff, MEAL_IDS } from '../js/logic.js';
@@ -116,15 +116,17 @@ async function stSummaries() { await stDraw(); for (const s of SEATS) await ok(s
 async function stSchedule() { await stSummaries(); await ok(writeSchedule(dbOf(U.s2))); }
 
 // Viaggio con orari fissati a mano (regole disattivate): state dopo la pianificazione.
-// satA: iniziato e non finito; satB, sunA, sunB: nel futuro. `shifts` permette di cambiare gli orari.
-async function seedFull({ shifts, votes = {}, noSlots = false, basis, proposal } = {}) {
+// satA: iniziato e non finito, e sbloccato (unlock); satB, sunA, sunB: nel futuro e bloccati. `shifts` permette di cambiare gli orari.
+async function seedFull({ shifts, votes = {}, noSlots = false, basis, proposal, unlock } = {}) {
+  // Sblocco a voto (nessuno sblocco a orario): senza `shifts` il turno satA è sbloccato da s3 e s4, come prima "era iniziato"
+  const un = unlock || (shifts ? undefined : { satA: ['s3', 's4'] });
   const now = Date.now();
   const h = 3600 * 1000;
   const mk = (a, b) => ({ start: Timestamp.fromMillis(now + a * h), end: Timestamp.fromMillis(now + b * h) });
   const sh = shifts || { satA: mk(-1, 1), satB: mk(1, 5), sunA: mk(24, 30), sunB: mk(30, 36) };
   await env.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore();
-    await setDoc(T(db), { names: CONFIG.people, shifts: sh, votes, createdAt: Timestamp.now() });
+    await setDoc(T(db), { names: CONFIG.people, shifts: sh, votes, ...(un ? { unlock: un } : {}), createdAt: Timestamp.now() });
     for (const s of SEATS) {
       const hash = await pinHash(code, s, PIN[s]);
       await setDoc(T(db, 'members', U[s]), { seat: s, pinHash: hash });
@@ -958,10 +960,10 @@ describe('scambio dei turni: slot e schedule/result', () => {
     await ok(applySwap(dbOf(U.s1)));
     await ko(applySwap(dbOf(U.s2)));
   });
-  test('dopo lo scambio il turno nuovo resta privato fino all\'inizio del turno', async () => {
+  test('dopo lo scambio il turno nuovo resta privato finché il turno non è sbloccato a voto', async () => {
     await seedVoted();
     await ok(applySwap(dbOf(U.s1)));
-    await ko(getDoc(T(dbOf(U.s1), 'slot', 's2'))); // il sabato A non è iniziato: nessuno legge il turno altrui
+    await ko(getDoc(T(dbOf(U.s1), 'slot', 's2'))); // il turno non è sbloccato: nessuno legge il turno altrui
     await ok(getDoc(T(dbOf(U.s2), 'slot', 's2')));
   });
   test('il nuovo A del sabato aggiorna il passaggio di consegne, il nuovo B non può', async () => {
@@ -988,5 +990,237 @@ describe('scambio dei turni: slot e schedule/result', () => {
   test('passaggi di consegne con 3 voti: negato', async () => {
     await seedVoted(['s1', 's2', 's3']);
     await ko(applySwap(dbOf(U.s4), { handoffs: handoffsData() }));
+  });
+});
+
+// ---------- sblocco a voto (trips/{t}.unlock) ----------
+const voteUnlock = (db, seat, shift, on = true) => updateDoc(T(db), { [`unlock.${shift}`]: on ? arrayUnion(seat) : arrayRemove(seat) });
+const readPlanOf = (uid, owner) => getDoc(T(dbOf(uid), 'plans', owner));
+
+describe('sblocco dei turni a voto', () => {
+  test('nessuno sblocco a orario: con satA già iniziato e unlock vuoto gli altri non leggono', async () => {
+    await seedFull({ unlock: {} }); // satA iniziato, nessun voto di sblocco
+    await ok(readPlanOf(U.s1, 's1'));
+    for (const u of [U.s2, U.s3, U.s4]) { await ko(readPlanOf(u, 's1')); await ko(getDoc(T(dbOf(u), 'slot', 's1'))); await ko(getDoc(T(dbOf(u), 'assign', 's1'))); await ko(getDoc(T(dbOf(u), 'alts', 's1'))); }
+  });
+  test('con 2 persone diverse il turno si apre (piano, slot, fetta, alternative), gli altri turni restano chiusi', async () => {
+    await seedFull({ unlock: {} });
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(T(c.firestore(), 'alts', 's1'), { items: altsOf(1), updatedAt: Timestamp.now() }); });
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+    await ko(readPlanOf(U.s3, 's1')); // 1 voto non basta
+    await ok(voteUnlock(dbOf(U.s1), 's1', 'satA')); // anche il titolare può votare
+    for (const u of [U.s2, U.s3, U.s4]) { await ok(readPlanOf(u, 's1')); await ok(getDoc(T(dbOf(u), 'slot', 's1'))); await ok(getDoc(T(dbOf(u), 'assign', 's1'))); await ok(getDoc(T(dbOf(u), 'alts', 's1'))); }
+    await ko(readPlanOf(U.s1, 's2')); // satB ancora chiuso
+  });
+  test('il voto vale una volta: la stessa persona due volte non apre il turno', async () => {
+    await seedFull({ unlock: {} });
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+    await ko(readPlanOf(U.s3, 's1'));
+    await ko(updateDoc(T(dbOf(U.s2)), { 'unlock.satA': ['s2', 's2'] }));
+  });
+  test('ognuno tocca solo il proprio posto; chiavi sconosciute, campi extra e altri campi del viaggio: negati', async () => {
+    await seedFull({ unlock: {} });
+    await ko(voteUnlock(dbOf(U.s2), 's3', 'satA')); // il posto di un altro
+    await ko(updateDoc(T(dbOf(U.s2)), { 'unlock.satA': ['s2', 's3'] }));
+    await ko(updateDoc(T(dbOf(U.s2)), { 'unlock.altro': arrayUnion('s2') }));
+    await ko(updateDoc(T(dbOf(U.s2)), { 'unlock.satA': arrayUnion('s2'), names: ['a', 'b', 'c', 'd'] }));
+    await ko(updateDoc(T(dbOf(U.s2)), { unlock: 'si' }));
+    await ko(voteUnlock(dbOf('uid-estraneo'), 's2', 'satA'));
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'sunB'));
+  });
+  test('sotto i 2 voti il proprio voto si ritira; da 2 in poi no, e non si toglie il voto altrui', async () => {
+    await seedFull({ unlock: {} });
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA', false)); // ritirato
+    await ok(voteUnlock(dbOf(U.s3), 's3', 'satB'));
+    await ko(voteUnlock(dbOf(U.s2), 's3', 'satB', false)); // ma non quello di un altro
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+    await ok(voteUnlock(dbOf(U.s3), 's3', 'satA'));
+    await ko(voteUnlock(dbOf(U.s2), 's2', 'satA', false)); // 2 voti: definitivo
+    await ko(voteUnlock(dbOf(U.s3), 's3', 'satA', false));
+    await ko(updateDoc(T(dbOf(U.s2)), { 'unlock.satA': [] }));
+    await ok(voteUnlock(dbOf(U.s4), 's4', 'satA')); // un terzo voto si può dare
+  });
+  test('documento del viaggio vecchio (senza unlock): si legge come vuoto e il primo voto lo crea', async () => {
+    await seedFull({ shifts: futureShifts() }); // nessun campo unlock
+    const t = await ok(getDoc(T(dbOf(U.s1))));
+    assert.equal(t.data().unlock, undefined);
+    await ko(readPlanOf(U.s2, 's1'));
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+    await ok(voteUnlock(dbOf(U.s3), 's3', 'satA'));
+    await ok(readPlanOf(U.s4, 's1'));
+  });
+  test('prima dell\'assegnazione dei turni il voto di sblocco è negato', async () => {
+    await stDraw();
+    await ko(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+    await env.clearFirestore();
+    await stSchedule();
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+  });
+  test('rivela tutto: 4 voti aprono tutto anche senza unlock; con 3 no; il voto "rivela tutto" resta valido', async () => {
+    await seedFull({ shifts: futureShifts(), votes: { s1: true, s2: true, s3: true } });
+    await ko(readPlanOf(U.s1, 's4'));
+    await ok(vote(dbOf(U.s4), 's4'));
+    await ok(readPlanOf(U.s1, 's4'));
+  });
+  test('pasti: si leggono con la mattina del giorno sbloccata, non a orario, e il voto segue lo sblocco', async () => {
+    await seedFull({ unlock: {} }); // satA iniziato ma non sbloccato
+    await env.withSecurityRulesDisabled(async (c) => { await setDoc(T(c.firestore(), 'meals', 'sat-pranzo'), { options: OPTS(), votes: {}, at: Timestamp.now() }); });
+    await ok(getDoc(T(dbOf(U.s1), 'meals', 'sat-pranzo'))); // l'autore (satA)
+    await ko(getDoc(T(dbOf(U.s3), 'meals', 'sat-pranzo')));
+    await ko(voteMeal(dbOf(U.s3), 'sat-pranzo', 's3', 0));
+    await ok(voteUnlock(dbOf(U.s3), 's3', 'satB')); await ok(voteUnlock(dbOf(U.s4), 's4', 'satB')); // il pomeriggio non apre i pasti
+    await ko(getDoc(T(dbOf(U.s3), 'meals', 'sat-pranzo')));
+    await ok(voteUnlock(dbOf(U.s3), 's3', 'satA')); await ok(voteUnlock(dbOf(U.s4), 's4', 'satA'));
+    await ok(getDoc(T(dbOf(U.s3), 'meals', 'sat-pranzo')));
+    await ok(getDoc(T(dbOf(U.s3), 'meals', 'sat-cena'))); // la cena segue la mattina
+    await ok(voteMeal(dbOf(U.s3), 'sat-pranzo', 's3', 0));
+    await ko(getDoc(T(dbOf(U.s4), 'meals', 'sun-pranzo'))); // domenica apre con la mattina di domenica
+  });
+  test('scambio dei turni: con un turno davvero sbloccato (2 voti) il batch che lo applica è negato; senza sblocco passa', async () => {
+    await seedFull({ shifts: futureShifts(), basis: basisData(), unlock: { satB: ['s3', 's4'] }, proposal: { basis: newBasis(), votes: ALL } });
+    await ko(applySwap(dbOf(U.s1)));
+    await env.clearFirestore();
+    await seedFull({ shifts: futureShifts(), basis: basisData(), unlock: { satB: ['s3'] }, proposal: { basis: newBasis(), votes: ALL } }); // un solo voto non blocca
+    await ok(applySwap(dbOf(U.s1)));
+    await env.clearFirestore();
+    await seedFull({ shifts: futureShifts(), basis: basisData(), unlock: { satB: [] }, proposal: { basis: newBasis(), votes: ALL } }); // voto ritirato: lista vuota
+    await ok(applySwap(dbOf(U.s1)));
+  });
+});
+
+// ---------- manualOrder e dati nel formato attuale ----------
+describe('piani, riassunti e alternative nel formato attuale restano salvabili', () => {
+  test('piano senza manualOrder (formato di prima) e con manualOrder: true; false o altri valori negati', async () => {
+    await stDraw();
+    await ok(savePlan(dbOf(U.s1), 's1'));
+    await ok(setDoc(T(dbOf(U.s1), 'plans', 's1'), { stops: [{ name: 'A', lat: 41.3, lng: 19.8, dur: 60, tag: '', note: '', check: 'dentro' }], manualOrder: true, updatedAt: serverTimestamp() }));
+    const s = await ok(getDoc(T(dbOf(U.s1), 'plans', 's1')));
+    assert.equal(s.data().manualOrder, true);
+    await ko(setDoc(T(dbOf(U.s1), 'plans', 's1'), { stops: [], manualOrder: false, updatedAt: serverTimestamp() }));
+    await ko(setDoc(T(dbOf(U.s1), 'plans', 's1'), { stops: [], manualOrder: 'x', updatedAt: serverTimestamp() }));
+    await ko(setDoc(T(dbOf(U.s1), 'plans', 's1'), { stops: [], manual: true, updatedAt: serverTimestamp() }));
+    await ok(savePlan(dbOf(U.s1), 's1')); // di nuovo senza il campo: torna automatico
+    const s2 = await ok(getDoc(T(dbOf(U.s1), 'plans', 's1')));
+    assert.equal(s2.data().manualOrder, undefined);
+  });
+  test('piano esistente (scritto prima, senza il campo) si riscrive e si rilegge; riassunto e alternativa come prima', async () => {
+    await seedFull({ shifts: futureShifts(), basis: basisData() });
+    const s = await ok(getDoc(T(dbOf(U.s1), 'plans', 's1')));
+    assert.equal(s.data().manualOrder, undefined);
+    await ok(savePlan(dbOf(U.s1), 's1', [{ name: 'X' }, { name: 'Y' }]));
+    await ok(saveSummary(dbOf(U.s1), 's1'));
+    await ok(saveAlts(dbOf(U.s1), 's1', altsOf(1)));
+    await ok(setDoc(T(dbOf(U.s1), 'alts', 's1'), { items: [{ ...altsOf(1)[0], manualOrder: true }], updatedAt: serverTimestamp() }));
+  });
+  test('chat di prima: si salva ancora', async () => {
+    await stDraw();
+    await ok(setDoc(T(dbOf(U.s1), 'chats', 's1'), { messages: [{ role: 'user', text: 'ciao' }], at: serverTimestamp() }));
+  });
+});
+
+// ---------- giornata a Tirana (tirana/{id}) ----------
+const placeData = (seat, extra = {}) => ({ name: 'Bunk\'Art', lat: 41.33, lng: 19.83, dur: 60, by: seat, picked: false, at: serverTimestamp(), ...extra });
+const savePlace = (db, seat, id = 'p1', extra = {}) => setDoc(T(db, 'tirana', id), placeData(seat, extra));
+const pick = (db, id, on = true) => updateDoc(T(db, 'tirana', id), { picked: on });
+
+describe('giornata a Tirana (tirana/{id})', () => {
+  test('crea un membro a proprio nome; costo e nota facoltativi; lo leggono tutti i membri, non gli estranei', async () => {
+    await stJoin();
+    await ok(savePlace(dbOf(U.s1), 's1', 'p1'));
+    await ok(savePlace(dbOf(U.s2), 's2', 'p2', { cost: 10, note: 'Da vedere' }));
+    for (const u of [U.s1, U.s3, U.s4]) { await ok(getDoc(T(dbOf(u), 'tirana', 'p1'))); await ok(getDoc(T(dbOf(u), 'tirana', 'p2'))); }
+    await ok(getDocs(collection(dbOf(U.s3), 'trips', code, 'tirana')));
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'tirana', 'p1')));
+    await ko(savePlace(dbOf('uid-estraneo'), 's1', 'p9'));
+  });
+  test('dati non validi o a nome di un altro: negati', async () => {
+    await stJoin();
+    await ko(savePlace(dbOf(U.s1), 's2', 'a')); // by di un altro
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { cost: 501 }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { cost: 2.5 }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { dur: 4 }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { dur: 481 }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { name: '' }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { name: 'x'.repeat(81) }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { note: 'x'.repeat(161) }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { lat: 42.5 })); // fuori Tirana
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { lng: 18 }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { picked: 'si' }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { extra: 1 }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'a', { at: Timestamp.now() })); // at non del server
+    await ko(savePlace(dbOf(U.s1), 's1', 'id non valido!'));
+    const noBy = placeData('s1'); delete noBy.by;
+    await ko(setDoc(T(dbOf(U.s1), 'tirana', 'a'), noBy));
+    await ok(savePlace(dbOf(U.s1), 's1', 'a')); // il caso valido passa
+  });
+  test('modifica completa solo dall\'autore (non può cambiare l\'autore); "Da vedere" da qualunque membro, ma solo quel campo', async () => {
+    await stJoin();
+    await ok(savePlace(dbOf(U.s1), 's1', 'p1'));
+    await ok(savePlace(dbOf(U.s1), 's1', 'p1', { dur: 90, cost: 5, picked: true })); // l'autore riscrive
+    await ko(savePlace(dbOf(U.s2), 's2', 'p1')); // un altro non riscrive il posto altrui, nemmeno a proprio nome
+    await ko(savePlace(dbOf(U.s2), 's1', 'p1', { dur: 15 })); // né fingendosi l'autore
+    await ko(savePlace(dbOf(U.s1), 's2', 'p1')); // l'autore non lo passa a un altro
+    await ok(pick(dbOf(U.s3), 'p1', false)); // qualunque membro spunta
+    await ok(pick(dbOf(U.s4), 'p1', true));
+    await ko(updateDoc(T(dbOf(U.s3), 'tirana', 'p1'), { picked: false, dur: 15 })); // picked insieme ad altro: negato
+    await ko(updateDoc(T(dbOf(U.s3), 'tirana', 'p1'), { name: 'Altro' }));
+    await ko(updateDoc(T(dbOf(U.s3), 'tirana', 'p1'), { picked: 'si' }));
+    await ko(pick(dbOf('uid-estraneo'), 'p1'));
+    const s = await ok(getDoc(T(dbOf(U.s1), 'tirana', 'p1')));
+    assert.equal(s.data().dur, 90); assert.equal(s.data().picked, true); assert.equal(s.data().by, 's1');
+  });
+  test('modifica parziale dell\'autore (campi cambiati più at): picked e created restano; created non si cambia', async () => {
+    await stJoin();
+    await ok(setDoc(T(dbOf(U.s1), 'tirana', 'p1'), placeData('s1', { created: serverTimestamp() })));
+    await ok(pick(dbOf(U.s3), 'p1', true));
+    const before = (await ok(getDoc(T(dbOf(U.s1), 'tirana', 'p1')))).data();
+    await ok(updateDoc(T(dbOf(U.s1), 'tirana', 'p1'), { dur: 90, at: serverTimestamp() }));
+    await ok(updateDoc(T(dbOf(U.s1), 'tirana', 'p1'), { cost: deleteField(), note: 'x', at: serverTimestamp() }));
+    const after = (await ok(getDoc(T(dbOf(U.s1), 'tirana', 'p1')))).data();
+    assert.equal(after.picked, true); assert.equal(after.dur, 90);
+    assert.deepEqual(after.created, before.created);
+    await ko(updateDoc(T(dbOf(U.s1), 'tirana', 'p1'), { created: Timestamp.now(), at: serverTimestamp() }));
+    await ko(updateDoc(T(dbOf(U.s2), 'tirana', 'p1'), { dur: 15, at: serverTimestamp() })); // non l'autore
+    await ko(setDoc(T(dbOf(U.s2), 'tirana', 'p9'), placeData('s2', { created: Timestamp.now() }))); // created non del server
+  });
+  test('toglie solo l\'autore', async () => {
+    await stJoin();
+    await ok(savePlace(dbOf(U.s1), 's1', 'p1'));
+    await ko(deleteDoc(T(dbOf(U.s2), 'tirana', 'p1')));
+    await ko(deleteDoc(T(dbOf('uid-estraneo'), 'tirana', 'p1')));
+    await ok(deleteDoc(T(dbOf(U.s1), 'tirana', 'p1')));
+    assert.equal((await ok(getDoc(T(dbOf(U.s1), 'tirana', 'p1')))).exists(), false);
+  });
+});
+
+describe('casa precisa (private/home)', () => {
+  const HOME = { lat: 41.3, lng: 19.8 };
+  const seedHome = () => env.withSecurityRulesDisabled((c) => setDoc(T(c.firestore(), 'private', 'home'), HOME));
+  test('la legge un membro, non un estraneo né un non autenticato; nessuno la scrive, la cambia o la toglie', async () => {
+    await seedFull({ unlock: {} });
+    await seedHome();
+    for (const u of [U.s1, U.s2, U.s3, U.s4]) assert.deepEqual((await ok(getDoc(T(dbOf(u), 'private', 'home')))).data(), HOME);
+    await ko(getDoc(T(dbOf('uid-estraneo'), 'private', 'home')));
+    await ko(getDoc(T(anon(), 'private', 'home')));
+    await ko(setDoc(T(dbOf(U.s1), 'private', 'home'), { lat: 0, lng: 0 }));
+    await ko(updateDoc(T(dbOf(U.s1), 'private', 'home'), { lat: 1 }));
+    await ko(deleteDoc(T(dbOf(U.s1), 'private', 'home')));
+    await ko(setDoc(T(dbOf('uid-estraneo'), 'private', 'home'), HOME));
+    await ko(setDoc(T(dbOf(U.s1), 'private', 'altro'), HOME));
+    await ko(getDoc(T(dbOf(U.s1), 'private', 'altro')));
+    assert.deepEqual((await ok(getDoc(T(dbOf(U.s2), 'private', 'home')))).data(), HOME);
+  });
+  test('documento mancante: la lettura di un membro riesce e dà un documento vuoto; voti e sblocco funzionano come prima', async () => {
+    await seedFull({ unlock: {} });
+    assert.equal((await ok(getDoc(T(dbOf(U.s1), 'private', 'home')))).exists(), false);
+    await ok(voteUnlock(dbOf(U.s2), 's2', 'satA'));
+    await ok(vote(dbOf(U.s3), 's3'));
+  });
+  test('il documento del viaggio non accetta un campo home (né alla creazione né dopo)', async () => {
+    await ko(setDoc(T(dbOf('uid-eli')), { ...tripData(), home: HOME }));
+    await ok(ensureTrip(dbOf('uid-eli')));
+    await ko(updateDoc(T(dbOf('uid-eli')), { home: HOME }));
   });
 });

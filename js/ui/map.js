@@ -62,9 +62,10 @@ function stopMarkers(map, stops, zone) {
     .bindPopup(`<span class="mono">${s.dur ? esc(s.dur) + ' min' : ''}</span> <strong>${esc(s.name)}</strong>`).addTo(map));
 }
 
+// Casa: partenza del turno A e rientro, segnata su tutte le mappe
 function home(map) {
-  L.marker([CONFIG.center.lat, CONFIG.center.lng], { icon: flatIcon('House', 'pin--home'), keyboard: false })
-    .bindTooltip('Tirana').addTo(map);
+  L.marker([CONFIG.home.lat, CONFIG.home.lng], { icon: flatIcon('House', 'pin--home'), keyboard: false, title: CONFIG.home.label })
+    .bindTooltip(`${esc(CONFIG.home.label)} (partenza)`).addTo(map);
 }
 
 // Mappa della fetta: settore, fascia urbana, eventuale area dell'auto e tappe
@@ -79,7 +80,7 @@ function drawZone(container, zone, { handoff, stops = [] } = {}) {
   if (handoff) {
     const c = cellCenter(handoff);
     L.rectangle([[c.lat - 0.025, c.lng - 0.025], [c.lat + 0.025, c.lng + 0.025]], { className: 'handoff-area' })
-      .bindTooltip(`L'auto ti aspetta qui intorno (${handoff.label})`).addTo(map);
+      .bindTooltip(`L'auto ti aspetta qui intorno (${esc(handoff.label)})`).addTo(map);
     L.marker([c.lat, c.lng], { icon: flatIcon('Car', 'pin--car') }).addTo(map);
   }
   stopMarkers(map, stops, zone);
@@ -91,12 +92,12 @@ function drawZone(container, zone, { handoff, stops = [] } = {}) {
 export const routesMap = (container, items) => lazyMap(container, () => drawRoutes(container, items));
 function drawRoutes(container, items) {
   const map = base(container);
-  const pts = [[CONFIG.center.lat, CONFIG.center.lng]];
+  const pts = [[CONFIG.home.lat, CONFIG.home.lng]];
   for (const it of items) {
     if (!it.stops.length) continue;
     const line = it.stops.map((s) => [s.lat, s.lng]);
     L.polyline(line, { className: 'route-casing' }).addTo(map);
-    L.polyline(line, { className: `route-line z-${it.zone}` }).bindTooltip(it.label).addTo(map);
+    L.polyline(line, { className: `route-line z-${it.zone}` }).bindTooltip(esc(it.label)).addTo(map);
     stopMarkers(map, it.stops, it.zone);
     pts.push(...line);
   }
@@ -104,3 +105,24 @@ function drawRoutes(container, items) {
   map.fitBounds(L.latLngBounds(pts), { padding: [20, 20], animate: false });
   return map;
 }
+
+// Mappa della giornata a Tirana: casa, posti numerati nell'ordine del percorso (se c'è) e gli altri in grigio
+export const tiranaMap = (container, places, route = []) => lazyMap(container, () => {
+  const map = base(container);
+  const pts = [[CONFIG.home.lat, CONFIG.home.lng]];
+  const inRoute = new Set(route);
+  places.forEach((p) => {
+    if (inRoute.has(p)) return;
+    L.circleMarker([p.lat, p.lng], { radius: 6, className: p.picked ? 'tirana-dot is-picked' : 'tirana-dot' }).bindTooltip(esc(p.name)).addTo(map);
+    pts.push([p.lat, p.lng]);
+  });
+  if (route.length) {
+    const line = [[CONFIG.home.lat, CONFIG.home.lng], ...route.map((p) => [p.lat, p.lng]), [CONFIG.home.lat, CONFIG.home.lng]];
+    L.polyline(line, { className: 'route-casing' }).addTo(map);
+    L.polyline(line, { className: 'route-line z-N' }).addTo(map);
+    route.forEach((p, i) => { L.marker([p.lat, p.lng], { icon: pinIcon(i + 1, '', 'N'), title: p.name }).bindPopup(`<strong>${esc(p.name)}</strong>`).addTo(map); pts.push([p.lat, p.lng]); });
+  }
+  home(map);
+  map.fitBounds(L.latLngBounds(pts), { padding: [20, 20], animate: false, maxZoom: 15 });
+  return map;
+});

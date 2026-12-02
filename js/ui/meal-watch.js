@@ -1,10 +1,9 @@
 // Ascolta le proposte di pranzo e cena solo quando le regole le lasciano leggere (canReadMeal), così non ci sono letture negate.
-// Un timer sull'ora di apertura riprova da solo. Usato da Pasti, editor (pranzo vincitore) e rivelazione.
+// Le proposte si aprono con lo sblocco del turno A del giorno (2 voti) o con "rivela tutto": a ogni aggiornamento dello stato si riprova. Usato da Pasti, editor (pranzo vincitore) e rivelazione.
 import { now } from '../clock.js';
-import { canReadMeal, mealOpenShift, tallyMeal } from '../logic.js';
+import { canReadMeal, mealOpenShift, tallyMeal, isRevealed } from '../logic.js';
 
-export const mealOpensAt = (ctx, id) => new Date(ctx.state.trip.shifts[mealOpenShift(id)].start);
-export const mealIsOpen = (ctx, id) => Object.keys(ctx.state.trip.votes || {}).length === 4 || now() >= mealOpensAt(ctx, id);
+export const mealIsOpen = (ctx, id) => isRevealed({ unlock: ctx.state.trip.unlock, votes: ctx.state.trip.votes, shift: mealOpenShift(id) });
 
 // meal { options, votes } -> la proposta in testa (a parità la prima), oppure null
 export function mealWinner(meal) {
@@ -22,12 +21,11 @@ export function mealWatcher(ctx, ids, onChange) {
   let dead = false;
   const readable = (id) => {
     const st = ctx.state;
-    return !!st?.slot && canReadMeal({ viewer: ctx.seat, id, slots: { [ctx.seat]: st.slot }, votes: st.trip.votes || {}, now: now(), shifts: st.trip.shifts });
+    return !!st?.slot && canReadMeal({ viewer: ctx.seat, id, slots: { [ctx.seat]: st.slot }, votes: st.trip.votes || {}, unlock: st.trip.unlock, now: now(), shifts: st.trip.shifts });
   };
   function sync() {
     if (dead) return;
     clearTimeout(timer);
-    let next = Infinity;
     for (const id of ids) {
       if (readable(id)) {
         if (!subs.has(id)) {
@@ -43,10 +41,8 @@ export function mealWatcher(ctx, ids, onChange) {
         }
       } else {
         subs.get(id)?.(); subs.delete(id); delete data[id];
-        if (ctx.state?.slot) next = Math.min(next, mealOpensAt(ctx, id) - now());
       }
     }
-    if (next > 0 && next < 2 ** 31 - 1) timer = setTimeout(() => { sync(); onChange(); }, next + 250);
   }
   function destroy() { dead = true; clearTimeout(timer); subs.forEach((u) => u?.()); subs.clear(); }
   return { ids, data, sync, destroy, readable };

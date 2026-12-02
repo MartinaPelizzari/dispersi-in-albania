@@ -31,8 +31,24 @@ service cloud.firestore {
   function validSlots() {
     let a1 = slotAfter('s1'); let a2 = slotAfter('s2'); let a3 = slotAfter('s3'); let a4 = slotAfter('s4');
     return [a1.shift,a2.shift,a3.shift,a4.shift].toSet() == ['satA','satB','sunA','sunB'].toSet(); }
-  // Fetta, turno e piano del posto s sono rivelati: turno assegnato iniziato oppure voto unanime.
-  function revealed(s) { return request.time >= trip().shifts[slot(s).shift].start || trip().votes.size() == 4; }
+  // Sblocco a voto: nel documento del viaggio `unlock` (facoltativo) = { satA: [posti], satB, sunA, sunB }. Un turno è sbloccato con almeno
+  // 2 persone diverse; "rivela tutto" con i 4 voti. Nessuno sblocco a orario. I documenti vecchi senza unlock valgono come vuoti.
+  function unlockedShift(k) { return trip().get('unlock', {}).get(k, []).size() >= 2; }
+  // Fetta, turno e piano del posto s sono rivelati: turno assegnato sbloccato oppure voto unanime.
+  function revealed(s) { return unlockedShift(slot(s).shift) || trip().votes.size() == 4; }
+  // Nessun turno davvero sbloccato (nessuno con 2 voti; un voto solo è ritirabile): condizione per applicare lo scambio dei turni (la proposta e i voti restano liberi: non cambiano nulla)
+  function noUnlock() { let u = trip().get('unlock', {}); return u.get('satA', []).size() < 2 && u.get('satB', []).size() < 2 && u.get('sunA', []).size() < 2 && u.get('sunB', []).size() < 2; }
+  // Il voto di sblocco di un turno k: la lista cambia al massimo del proprio posto (aggiunto o tolto), senza doppioni;
+  // il voto si ritira solo se i voti erano meno di 2.
+  function unlockKeyOk(k) {
+    let n = request.resource.data.unlock.get(k, []); let o = resource.data.get('unlock', {}).get(k, []);
+    return n is list && n.size() == n.toSet().size()
+      && n.toSet().difference(o.toSet()).hasOnly([me()])
+      && o.toSet().difference(n.toSet()).hasOnly([me()])
+      && (o.size() < 2 || o.toSet().difference(n.toSet()).size() == 0); }
+  function unlockOk() { let u = request.resource.data.unlock;
+    return u is map && u.keys().hasOnly(['satA','satB','sunA','sunB'])
+      && unlockKeyOk('satA') && unlockKeyOk('satB') && unlockKeyOk('sunA') && unlockKeyOk('sunB'); }
   function validCell(c) { return c.keys().hasOnly(['lat','lng']) && c.lat is int && c.lng is int
     && c.lat >= 780 && c.lat <= 870 && c.lng >= 370 && c.lng <= 430; }
   // Nucleo del riassunto: SOLO aree approssimate (celle da 0,05 gradi) e durate. Lo stesso nucleo compone la fotografia (basis).
@@ -62,7 +78,7 @@ service cloud.firestore {
   function proposal() { return get(/databases/$(db)/documents/trips/$(t)/reschedule/proposal).data; }
   function proposalAfter() { return getAfter(/databases/$(db)/documents/trips/$(t)/reschedule/proposal).data; }
   // Lo scambio dei turni è valido solo se nello stesso batch la proposta, che prima non era applicata e aveva i 4 voti, passa ad applied
-  function swapApplied() { return proposalAfter().applied == true && !proposal().get('applied', false) && proposal().votes.size() == 4 && beforeSat(); }
+  function swapApplied() { return proposalAfter().applied == true && !proposal().get('applied', false) && proposal().votes.size() == 4 && beforeSat() && noUnlock(); }
   // Il voto: la lista cambia al massimo del proprio posto (aggiunto o tolto), senza doppioni
   function ownVoteOnly() { let n = request.resource.data.votes; let o = resource.data.votes;
     return n is list && n.size() == n.toSet().size()
@@ -85,7 +101,7 @@ service cloud.firestore {
   function MEALS() { return {
     'sat-pranzo': {'author': 'satA', 'open': 'satA'}, 'sat-cena': {'author': 'satB', 'open': 'satA'},
     'sun-pranzo': {'author': 'sunA', 'open': 'sunA'}, 'sun-cena': {'author': 'sunB', 'open': 'sunA'} }; }
-  function mealVisible(id) { return request.time >= trip().shifts[MEALS()[id].open].start || trip().votes.size() == 4; }
+  function mealVisible(id) { return unlockedShift(MEALS()[id].open) || trip().votes.size() == 4; }
   function mealAuthor(id) { return slot(me()).shift == MEALS()[id].author; }
   function validOpt(o) { return o.keys().hasOnly(['name','lat','lng','note']) && o.keys().hasAll(['name','lat','lng'])
     && o.name is string && o.name.size() >= 1 && o.name.size() <= 60
@@ -104,6 +120,8 @@ service cloud.firestore {
   allow update: if member() && changedOnly(['votes'])
     && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
     && request.resource.data.votes[me()] == true;
+  // Sblocco di un turno: dopo l'assegnazione dei turni, ognuno tocca solo il proprio posto (vedi unlockOk)
+  allow update: if member() && scheduled() && changedOnly(['unlock']) && unlockOk();
 
   match /secrets/{s} {
     allow read, update: if false;
@@ -178,14 +196,15 @@ service cloud.firestore {
     allow update: if d == 'proposal' && memberLite() && beforeSat() && (
       (changedOnly(['votes']) && !resource.data.get('applied', false) && ownVoteOnly())
       || (changedOnly(['applied']) && request.resource.data.applied == true && !resource.data.get('applied', false)
-          && resource.data.votes.size() == 4
+          && resource.data.votes.size() == 4 && noUnlock()
           && resource.data.basis == getAfter(/databases/$(db)/documents/trips/$(t)/schedule/result).data.basis)
       || (request.resource.data.basis != resource.data.basis && validProposal(request.resource.data)));
     allow delete: if false; }
   match /plans/{s} {
     allow get: if owns(s) || (member() && revealed(s));
-    allow create, update: if owns(s) && drawn() && request.resource.data.keys().hasOnly(['stops','updatedAt'])
+    allow create, update: if owns(s) && drawn() && request.resource.data.keys().hasOnly(['stops','updatedAt','manualOrder'])
       && request.resource.data.stops.size() <= 12
+      && (!('manualOrder' in request.resource.data) || request.resource.data.manualOrder == true)
       && (!exists(/databases/$(db)/documents/trips/$(t)/slot/$(s)) || request.time < trip().shifts[slot(s).shift].end);
     allow list, delete: if false; }
   // alts/{s}: fino a 3 itinerari alternativi (items: [{title, stops}]) al piano principale. Stesse regole di lettura e di chiusura
@@ -219,6 +238,28 @@ service cloud.firestore {
       && request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()])
       && request.resource.data.votes[me()] is int && request.resource.data.votes[me()] >= 0
       && request.resource.data.votes[me()] < request.resource.data.options.size(); }
+  // private/home: la casa con le coordinate precise { lat, lng }. La leggono i soli membri; non la scrive nessun client (la scrive l'amministratore).
+  match /private/{d} {
+    allow read: if d == 'home' && member();
+    allow write: if false; }
+  // tirana/{id}: posti da vedere nella giornata a Tirana insieme, visibili a tutti i membri (niente segreti). Crea chi è l'autore (by == proprio posto),
+  // modifica e toglie solo l'autore; qualunque membro cambia da solo il campo picked ("Da vedere"). Il limite di 40 posti lo controlla il client.
+  function validPlace(x) { return x.keys().hasOnly(['name','lat','lng','dur','cost','note','by','picked','at','created'])
+    && x.keys().hasAll(['name','lat','lng','dur','by','picked','at'])
+    && x.name is string && x.name.size() >= 1 && x.name.size() <= 80
+    && x.lat is number && x.lat >= 41.255 && x.lat <= 41.4 && x.lng is number && x.lng >= 19.72 && x.lng <= 19.915
+    && x.dur is int && x.dur >= 5 && x.dur <= 480
+    && (!('cost' in x) || (x.cost is int && x.cost >= 0 && x.cost <= 500))
+    && (!('note' in x) || (x.note is string && x.note.size() <= 160))
+    && x.by in SEATS() && x.picked is bool && x.at == request.time; }
+  match /tirana/{id} {
+    allow read: if member();
+    allow create: if member() && id.matches('^[A-Za-z0-9_-]{1,40}$') && validPlace(request.resource.data) && request.resource.data.by == me()
+      && request.resource.data.get('created', request.time) == request.time;
+    allow update: if member() && ((resource.data.by == me() && request.resource.data.by == me() && validPlace(request.resource.data)
+        && request.resource.data.get('created', null) == resource.data.get('created', null))
+      || (changedOnly(['picked']) && request.resource.data.picked is bool));
+    allow delete: if member() && resource.data.by == me(); }
   // chats/{s}: la conversazione con l'AI (ultime 60 voci). Solo il titolare del posto la legge e la scrive; list e delete negati.
   match /chats/{s} {
     allow get: if owns(s);

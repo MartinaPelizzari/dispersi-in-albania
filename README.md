@@ -18,7 +18,7 @@ Test della logica: `node --test` (67 test unitari; su Node 24 non passare la car
 
 ### Test delle regole Firestore (emulatore)
 
-La cartella `tests-rules/` prova `firestore.rules` con l'emulatore Firestore, ripetendo le scritture di `js/store-firebase.js` (125 casi: creazione del viaggio, ingresso e rientro col PIN, estrazione, riassunti, pianificazione, rivelazioni, passaggio di consegne, voto, proposte e voti dei pasti, alternative al piano, costi, fotografia dei turni, proposta e scambio dei turni, contatore). Non fa parte del sito e `node --test` nella radice non la esegue. Serve Java 21 (macOS: `brew install openjdk@21`).
+La cartella `tests-rules/` prova `firestore.rules` con l'emulatore Firestore, ripetendo le scritture di `js/store-firebase.js` (142 casi, compresi sblocco a voto, giornata a Tirana e `manualOrder`: creazione del viaggio, ingresso e rientro col PIN, estrazione, riassunti, pianificazione, rivelazioni, passaggio di consegne, voto, proposte e voti dei pasti, alternative al piano, costi, fotografia dei turni, proposta e scambio dei turni, contatore). Non fa parte del sito e `node --test` nella radice non la esegue. Serve Java 21 (macOS: `brew install openjdk@21`).
 
 ```
 cd tests-rules
@@ -94,3 +94,11 @@ L'app si aggiorna da sola: con la connessione carica sempre l'ultima versione.
 - **Limiti delle regole.** Il client che esegue l'estrazione ha in memoria tutte le fette per un istante (le regole non possono impedirlo), e un client modificato può scegliersi l'estrazione (le regole controllano solo che sia una permutazione valida, non che sia casuale). Tra amici è accettabile. Le regole nuove non sono state provate con l'emulatore Firestore: provale (estrazione, lettura delle carte altrui, limite di 10 accessi per richiesta) prima di pubblicarle.
 - **Demo.** I dati demo hanno un numero di versione (`dispersi-demo:version`): se cambia il formato, al primo avvio lo stato vecchio in localStorage viene cancellato.
 - **Orari.** Turni a +01:00 (Albania, inverno). Il PIN è salvato come hash sha256(tripId:posto:PIN) calcolato nel browser.
+
+## Novità: sblocco a voto, casa, Tirana
+
+- **Sblocco a voto.** Niente più rivelazioni a orario: ogni turno si apre con 2 voti di persone diverse (`trips/{t}.unlock`, campo facoltativo); "rivela tutto" resta a 4 voti. Le regole vanno ripubblicate (`firebase deploy --only firestore:rules`) prima di usare l'app aggiornata.
+- **Casa.** `CONFIG.home` è la partenza del turno A e il rientro; `CONFIG.center` resta il centro delle fette.
+- **Ordine automatico.** Le tappe si riordinano da sole; l'ordine a mano si salva come `manualOrder: true` (campo facoltativo di `plans/{s}` e delle alternative).
+- **Tirana.** Scheda "Tirana" con `tirana/{id}` (`CONFIG.tiranaDay`, raggio `tiranaRadiusKm`), percorso a piedi o in macchina e link Google Maps.
+- **Cache.** Il service worker è alla versione `dispersi-v8`.

@@ -6,7 +6,7 @@ import { haversine, ZONES } from './zone.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const driveMin = (a, b) => Math.round((haversine(a, b) * 1.4) / 55 * 60);
-const fromTirana = (p) => driveMin(CONFIG.center, p);
+const fromTirana = (p) => driveMin(CONFIG.home, p); // si parte da casa, a Tirana
 
 export async function chat(history, ctx) {
   await sleep(500 + Math.random() * 400);
@@ -41,7 +41,7 @@ export async function chat(history, ctx) {
 export async function generatePlan(ctx) {
   await sleep(900);
   // Piano senza orari né pasti: 3 tappe vicine tra loro, partendo dal punto più vicino a Tirana
-  let pos = CONFIG.center;
+  let pos = CONFIG.home;
   const rain = ctx.variant === 'rain';
   const short = ctx.variant === 'short';
   // piano B per il maltempo: niente luoghi di natura o di mare, se ce ne sono altri; versione corta: 2 tappe
@@ -62,7 +62,7 @@ export async function generatePlan(ctx) {
 // Posti per pranzo o cena: i luoghi curati della fetta più vicini all'ultima tappa (o a Tirana)
 export async function generateMeals(ctx, kind) {
   await sleep(700);
-  const from = ctx.lastStop || CONFIG.center;
+  const from = ctx.lastStop || CONFIG.home;
   const near = [...placesOf(ctx.zone)].sort((a, b) => haversine(from, a) - haversine(from, b)).slice(0, 3);
   return {
     options: near.map((p) => ({

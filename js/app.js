@@ -13,10 +13,11 @@ import * as editor from './ui/editor.js';
 import * as meals from './ui/meals.js';
 import * as chat from './ui/chat.js';
 import * as reveal from './ui/reveal.js';
+import * as tirana from './ui/tirana.js';
 
-const views = { '/': join, '/lobby': lobby, '/missione': mission, '/tappe': editor, '/pasti': meals, '/chat': chat, '/rivela': reveal };
-const TABS = [['/missione', 'Missione', 'Compass'], ['/tappe', 'Tappe', 'Route'], ['/pasti', 'Pasti', 'Utensils'], ['/chat', 'Chat AI', 'Sparkles'], ['/rivela', 'Rivela', 'Eye']];
-const VIEW_NAMES = { '/': 'ingresso', '/lobby': 'lobby', '/missione': 'missione', '/tappe': 'tappe', '/pasti': 'pasti', '/chat': 'chat', '/rivela': 'rivela' };
+const views = { '/': join, '/lobby': lobby, '/missione': mission, '/tappe': editor, '/pasti': meals, '/chat': chat, '/rivela': reveal, '/tirana': tirana };
+const TABS = [['/missione', 'Missione', 'Compass'], ['/tappe', 'Tappe', 'Route'], ['/pasti', 'Pasti', 'Utensils'], ['/chat', 'Chat AI', 'Sparkles'], ['/rivela', 'Rivela', 'Eye'], ['/tirana', 'Tirana', 'Building2']];
+const VIEW_NAMES = { '/': 'ingresso', '/lobby': 'lobby', '/missione': 'missione', '/tappe': 'tappe', '/pasti': 'pasti', '/chat': 'chat', '/rivela': 'rivela', '/tirana': 'tirana' };
 
 const top = document.getElementById('top');
 const main = document.getElementById('main');
@@ -86,6 +87,8 @@ function onState(st) {
       h('button', { class: 'btn btn--primary', type: 'button', onclick: leave }, 'Torna all\'ingresso'));
     return;
   }
+  const h0 = st.home; // casa precisa da trips/{t}/private/home, solo per i membri (il repository ha solo le coordinate arrotondate); demo: nessuna
+  if (h0 && Number.isFinite(h0.lat) && Number.isFinite(h0.lng)) { CONFIG.home.lat = h0.lat; CONFIG.home.lng = h0.lng; }
   ctx.state = st;
   autoSchedule(st);
   if (ctx.seat) { trackShift(ctx, st); syncSwap(ctx, st); syncHandoff(ctx, st); }

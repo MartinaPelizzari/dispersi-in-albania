@@ -10,12 +10,13 @@ import { handoffFor, handoffsOf } from './schedule.js';
 export function swapState(st, at = now()) {
   if (!st?.scheduled || !st.basis || !st.trip?.shifts?.satA) return null;
   const deadline = st.trip.shifts.satA.start;
-  const p = swapProposal({ basis: st.basis, summaries: st.summaries, now: at, deadline });
+  const unlock = st.trip.unlock; // con un turno già sbloccato lo scambio non è più consentito
+  const p = swapProposal({ basis: st.basis, summaries: st.summaries, now: at, deadline, unlock });
   if (!p) return null;
   const doc = st.proposal && !st.proposal.applied && sameBasis(st.proposal.basis, p.basis) ? st.proposal : null;
   const after = scheduleBreakdown(mapOfSlots(scheduleShifts(p.basis).slots, st.summaries));
   const votes = doc?.votes || [];
-  return { p, doc, votes, count: votes.length, noOver: after.overMin === 0, deadline };
+  return { p, doc, votes, count: votes.length, noOver: after.overMin === 0, deadline, unlock };
 }
 
 let busy = false;       // scambio in corso
@@ -34,7 +35,7 @@ export function syncSwap(ctx, st) {
   if (!sw) return;
   const run = (fn, key) => { if (throttled(key)) return; busy = true; fn().catch(() => {}).finally(() => { busy = false; }); };
   if (!sw.doc) run(() => ctx.store.proposeSwap(ctx.code, sw.p), `p:${JSON.stringify(sw.p.basis)}`);
-  else if (canApplySwap({ viewer: ctx.seat, proposal: sw.doc, now: now(), deadline: sw.deadline })) run(applyWithHandoffs(ctx, sw.doc), `a:${JSON.stringify(sw.doc.basis)}`);
+  else if (canApplySwap({ viewer: ctx.seat, proposal: sw.doc, now: now(), deadline: sw.deadline, unlock: sw.unlock })) run(applyWithHandoffs(ctx, sw.doc), `a:${JSON.stringify(sw.doc.basis)}`);
 }
 
 // I due passaggi di consegne si scrivono nello stesso batch dello scambio; se il calcolo fallisce (rete) li riscrive poi il nuovo A (syncHandoff)

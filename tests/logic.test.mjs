@@ -47,21 +47,25 @@ const SLOTS = { s1: { shift: 'satA' }, s2: { shift: 'satB' }, s3: { shift: 'sunA
 const ZONES4 = { s1: { zone: 'N' }, s2: { zone: 'E' }, s3: { zone: 'S' }, s4: { zone: 'O' } };
 const T = (iso) => new Date(iso);
 
-// canReadPlan e canReadAssign condividono la stessa regola: si provano entrambe con gli stessi casi
+// canReadPlan e canReadAssign condividono la stessa regola: si provano entrambe con gli stessi casi.
+// Nessuno sblocco a orario: servono 2 persone diverse in unlock[turno] oppure i 4 voti "rivela tutto".
 for (const [nome, can] of [['canReadSlot', canReadSlot], ['canReadAssign', canReadAssign], ['canReadPlan', canReadPlan]]) {
-  test(`${nome}: titolare sempre, altri solo a turno iniziato o con 4 voti`, () => {
-    const base = { slots: SLOTS, votes: {}, shifts: CONFIG.shifts };
+  test(`${nome}: titolare sempre, altri solo a turno sbloccato (2 persone) o con 4 voti, mai a orario`, () => {
+    const base = { slots: SLOTS, votes: {}, unlock: {}, shifts: CONFIG.shifts };
+    const late = T('2027-01-01T00:00:00Z');
     assert.equal(can({ ...base, viewer: 's1', owner: 's1', now: T('2026-11-01T00:00:00Z') }), true);
-    assert.equal(can({ ...base, viewer: 's2', owner: 's1', now: T('2026-12-05T07:59:00Z') }), false);
-    assert.equal(can({ ...base, viewer: 's2', owner: 's1', now: T('2026-12-05T08:00:00Z') }), true);
-    assert.equal(can({ ...base, viewer: 's1', owner: 's2', now: T('2026-12-05T08:00:00Z') }), false);
-    assert.equal(can({ ...base, viewer: 's1', owner: 's4', now: T('2026-12-05T20:00:00Z') }), false);
-    assert.equal(can({ ...base, viewer: 's1', owner: 's4', now: T('2026-12-06T14:00:00Z') }), true);
+    assert.equal(can({ ...base, viewer: 's2', owner: 's1', now: late }), false); // turno iniziato da un pezzo, ma nessuno sblocco a orario
+    assert.equal(can({ ...base, unlock: { satA: ['s3'] }, viewer: 's2', owner: 's1' }), false); // 1 voto non basta
+    assert.equal(can({ ...base, unlock: { satA: ['s3', 's3'] }, viewer: 's2', owner: 's1' }), false); // la stessa persona due volte non conta
+    assert.equal(can({ ...base, unlock: { satA: ['s3', 's4'] }, viewer: 's2', owner: 's1' }), true);
+    assert.equal(can({ ...base, unlock: { satA: ['s1', 's2'] }, viewer: 's3', owner: 's1' }), true); // anche il titolare può votare
+    assert.equal(can({ ...base, unlock: { satA: ['s3', 's4'] }, viewer: 's2', owner: 's4' }), false); // sbloccare un turno non apre gli altri
+    assert.equal(can({ ...base, unlock: undefined, viewer: 's2', owner: 's1' }), false); // documento vecchio senza unlock
     const v3 = { s1: true, s2: true, s3: true };
-    assert.equal(can({ ...base, votes: v3, viewer: 's1', owner: 's4', now: T('2026-11-01T00:00:00Z') }), false);
-    assert.equal(can({ ...base, votes: { ...v3, s4: true }, viewer: 's1', owner: 's4', now: T('2026-11-01T00:00:00Z') }), true);
-    assert.equal(can({ ...base, viewer: null, owner: 's1', now: T('2027-01-01T00:00:00Z') }), false);
-    assert.equal(can({ ...base, slots: null, viewer: 's2', owner: 's1', now: T('2027-01-01T00:00:00Z') }), false);
+    assert.equal(can({ ...base, votes: v3, viewer: 's1', owner: 's4' }), false);
+    assert.equal(can({ ...base, votes: { ...v3, s4: true }, viewer: 's1', owner: 's4' }), true);
+    assert.equal(can({ ...base, unlock: { satA: ['s3', 's4'] }, viewer: null, owner: 's1' }), false);
+    assert.equal(can({ ...base, unlock: { satA: ['s3', 's4'] }, slots: null, viewer: 's2', owner: 's1' }), false);
   });
 }
 
@@ -199,7 +203,7 @@ test('scheduleShifts: la guida tra fine A e inizio B conta (stesso giorno vicini
   assert.ok(Math.abs(best - r.cost) < 1e-6);
 });
 
-test('checkConstraints turno A: entro le 13:00 e a non più di handoffMaxMin minuti da Tirana', () => {
+test('checkConstraints turno A: entro le 13:00 e a non più di handoffMaxMin minuti da casa', () => {
   assert.equal(CONFIG.handoffMaxMin, 60);
   assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60, driveMin: 60 }).ok, true);
   assert.equal(checkConstraints({ kind: 'A', endMin: 13 * 60, driveMin: 61 }).ok, false);
@@ -208,16 +212,16 @@ test('checkConstraints turno A: entro le 13:00 e a non più di handoffMaxMin min
   // il limite è parametrico e il messaggio non cita fette né turno B
   const r = checkConstraints({ kind: 'A', endMin: 13 * 60, driveMin: 45, cfg: { handoffMaxMin: 30 } });
   assert.equal(r.ok, false);
-  assert.match(r.warnings[0], /Tirana/);
+  assert.match(r.warnings[0], /casa/);
   assert.doesNotMatch(r.warnings.join(' '), /fetta|turno B|porta/i);
 });
 
-test('checkConstraints turno B: fine entro le 19:00, il rientro a Tirana è solo informazione', () => {
+test('checkConstraints turno B: fine entro le 19:00, il rientro a casa è solo informazione', () => {
   assert.equal(checkConstraints({ kind: 'B', endMin: 19 * 60, driveMin: 90 }).ok, true);
   assert.equal(checkConstraints({ kind: 'B', endMin: 19 * 60 + 10, driveMin: 10 }).ok, false);
   const r = checkConstraints({ kind: 'B', endMin: 19 * 60, driveMin: 90 });
   assert.equal(r.warnings.length, 0);
-  assert.match(r.info[0], /Rientro a Tirana.*20:30/);
+  assert.match(r.info[0], /Rientro a casa.*20:30/);
 });
 
 test('windowWarnings usa l\'ora di Tirana', () => {
@@ -249,21 +253,24 @@ test('pasti: id, autore e turno di apertura', () => {
   assert.deepEqual(MEAL_IDS.map(mealOpenShift), ['satA', 'satA', 'sunA', 'sunA']);
 });
 
-test('canReadMeal: l\'autore sempre, gli altri dalle 09:00 del giorno o con 4 voti, estranei mai', () => {
-  const base = { slots: SLOTS, votes: {}, shifts: SH };
-  const pre = T('2026-12-05T07:59:00Z'); const open = T('2026-12-05T08:00:00Z');
-  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sat-pranzo', now: T('2026-11-01T00:00:00Z') }), true); // autore (satA)
-  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'sat-cena', now: T('2026-11-01T00:00:00Z') }), true); // autore (satB)
-  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'sat-pranzo', now: pre }), false);
-  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'sat-pranzo', now: open }), true);
-  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sat-cena', now: open }), true); // la cena si legge già alle 09:00
-  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sun-cena', now: open }), false); // domenica apre domenica
-  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sun-cena', now: T('2026-12-06T08:00:00Z') }), true);
+test('canReadMeal: l\'autore sempre, gli altri con la mattina del giorno sbloccata o 4 voti, estranei mai, mai a orario', () => {
+  const base = { slots: SLOTS, votes: {}, unlock: {}, shifts: SH, now: T('2027-01-01T00:00:00Z') };
+  const sat = { satA: ['s3', 's4'] }; const sun = { sunA: ['s1', 's2'] };
+  assert.equal(canReadMeal({ ...base, viewer: 's1', id: 'sat-pranzo' }), true); // autore (satA)
+  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'sat-cena' }), true); // autore (satB)
+  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'sat-pranzo' }), false); // l'orario non apre niente
+  assert.equal(canReadMeal({ ...base, unlock: { satA: ['s3'] }, viewer: 's2', id: 'sat-pranzo' }), false);
+  assert.equal(canReadMeal({ ...base, unlock: sat, viewer: 's2', id: 'sat-pranzo' }), true);
+  assert.equal(canReadMeal({ ...base, unlock: sat, viewer: 's1', id: 'sat-cena' }), true); // la cena segue lo sblocco della mattina
+  assert.equal(canReadMeal({ ...base, unlock: { satB: ['s3', 's4'] }, viewer: 's1', id: 'sat-cena' }), false); // il pomeriggio da solo non apre i pasti
+  assert.equal(canReadMeal({ ...base, unlock: sat, viewer: 's1', id: 'sun-cena' }), false); // domenica apre con la mattina di domenica
+  assert.equal(canReadMeal({ ...base, unlock: sun, viewer: 's1', id: 'sun-cena' }), true);
+  assert.equal(canReadMeal({ ...base, unlock: undefined, viewer: 's2', id: 'sat-pranzo' }), false);
   const v4 = { s1: true, s2: true, s3: true, s4: true };
-  assert.equal(canReadMeal({ ...base, votes: v4, viewer: 's1', id: 'sun-cena', now: pre }), true);
-  assert.equal(canReadMeal({ ...base, viewer: null, id: 'sat-pranzo', now: open }), false);
-  assert.equal(canReadMeal({ ...base, viewer: 's2', id: 'altro', now: open }), false);
-  assert.equal(canReadMeal({ ...base, slots: null, viewer: 's2', id: 'sat-pranzo', now: open }), false);
+  assert.equal(canReadMeal({ ...base, votes: v4, viewer: 's1', id: 'sun-cena' }), true);
+  assert.equal(canReadMeal({ ...base, unlock: sat, viewer: null, id: 'sat-pranzo' }), false);
+  assert.equal(canReadMeal({ ...base, unlock: sat, viewer: 's2', id: 'altro' }), false);
+  assert.equal(canReadMeal({ ...base, unlock: sat, slots: null, viewer: 's2', id: 'sat-pranzo' }), false);
 });
 
 test('canWriteMeal: solo l\'autore e prima della fine del suo turno', () => {
@@ -277,14 +284,14 @@ test('canWriteMeal: solo l\'autore e prima della fine del suo turno', () => {
 });
 
 test('canVoteMeal: visibile, solo la propria chiave, indice valido', () => {
-  const base = { slots: SLOTS, votes: {}, shifts: SH, id: 'sat-pranzo', n: 3, now: T('2026-12-05T08:00:00Z') };
+  const base = { slots: SLOTS, votes: {}, unlock: { satA: ['s3', 's4'] }, id: 'sat-pranzo', n: 3 };
   assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 1 }), true);
   assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's3', idx: 1 }), false);
   assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 3 }), false);
   assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: -1 }), false);
   assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 0.5 }), false);
-  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 1, now: T('2026-12-05T07:00:00Z') }), false);
-  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 1, now: T('2026-12-05T07:00:00Z'), votes: { s1: 0, s2: 0, s3: 0, s4: 0 } }), true);
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 1, unlock: {} }), false);
+  assert.equal(canVoteMeal({ ...base, viewer: 's2', seat: 's2', idx: 1, unlock: {}, votes: { s1: 0, s2: 0, s3: 0, s4: 0 } }), true);
 });
 
 test('validMealOptions: 2-3 voci, nome 1-60, coordinate in Albania, note fino a 160', () => {
@@ -358,16 +365,16 @@ const ALT_SLOTS = { s1: { shift: 'satA' }, s2: { shift: 'satB' }, s3: { shift: '
 const T0 = (k) => new Date(CONFIG.shifts[k].start);
 const T1 = (k) => new Date(CONFIG.shifts[k].end);
 
-test('alternative: le legge il titolare sempre, gli altri solo dopo la rivelazione (come il piano)', () => {
-  const base = { slots: ALT_SLOTS, votes: {}, shifts: CONFIG.shifts };
-  assert.equal(canReadAlts({ ...base, viewer: 's1', owner: 's1', now: new Date(0) }), true);
-  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now: new Date(T0('satA') - 1) }), false);
-  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now: T0('satA') }), true);
-  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now: new Date(0), votes: { s1: 1, s2: 1, s3: 1, s4: 1 } }), true);
-  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now: new Date(0), votes: { s1: 1, s2: 1, s3: 1 } }), false);
-  assert.equal(canReadAlts({ ...base, viewer: null, owner: 's1', now: T0('satA') }), false);
-  for (const now of [new Date(0), T0('satA'), T1('sunB')]) {
-    assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1', now }), canReadPlan({ ...base, viewer: 's2', owner: 's1', now }));
+test('alternative: le legge il titolare sempre, gli altri solo dopo lo sblocco (come il piano)', () => {
+  const base = { slots: ALT_SLOTS, votes: {}, unlock: {}, shifts: CONFIG.shifts };
+  assert.equal(canReadAlts({ ...base, viewer: 's1', owner: 's1' }), true);
+  assert.equal(canReadAlts({ ...base, viewer: 's2', owner: 's1' }), false);
+  assert.equal(canReadAlts({ ...base, unlock: { satA: ['s3', 's4'] }, viewer: 's2', owner: 's1' }), true);
+  assert.equal(canReadAlts({ ...base, votes: { s1: 1, s2: 1, s3: 1, s4: 1 }, viewer: 's2', owner: 's1' }), true);
+  assert.equal(canReadAlts({ ...base, votes: { s1: 1, s2: 1, s3: 1 }, viewer: 's2', owner: 's1' }), false);
+  assert.equal(canReadAlts({ ...base, unlock: { satA: ['s3', 's4'] }, viewer: null, owner: 's1' }), false);
+  for (const unlock of [{}, { satA: ['s3'] }, { satA: ['s3', 's4'] }]) {
+    assert.equal(canReadAlts({ ...base, unlock, viewer: 's2', owner: 's1' }), canReadPlan({ ...base, unlock, viewer: 's2', owner: 's1' }));
   }
 });
 

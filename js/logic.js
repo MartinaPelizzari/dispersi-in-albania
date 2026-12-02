@@ -23,6 +23,25 @@ export function drawAssignments(rng = Math.random) {
   return a;
 }
 
+// ---------- Sblocco dei turni a voto ----------
+// Nel documento del viaggio `unlock` (facoltativo, i documenti vecchi non lo hanno) = { satA: [posti], satB, sunA, sunB }.
+// Un turno è sbloccato quando almeno UNLOCK_NEEDED persone diverse hanno dato il via; raggiunti i 2 voti non si ritirano più.
+export const UNLOCK_NEEDED = 2;
+export const unlockList = (unlock, shift) => { const l = unlock?.[shift]; return Array.isArray(l) ? [...new Set(l.filter((x) => SEATS.includes(x)))] : []; };
+export const shiftUnlocked = (unlock, shift) => unlockList(unlock, shift).length >= UNLOCK_NEEDED;
+export const allRevealed = (votes) => Object.keys(votes || {}).length === 4; // "rivela tutto"
+export const isRevealed = ({ unlock, votes, shift }) => allRevealed(votes) || shiftUnlocked(unlock, shift);
+// Il primo turno non ancora sbloccato in ordine di tempo (il "passo successivo" suggerito), oppure null
+export const nextUnlockStep = (unlock) => SHIFT_KEYS.find((k) => !shiftUnlocked(unlock, k)) || null;
+// Specchio delle regole su trips/{t} (campo unlock): ognuno aggiunge o toglie solo il proprio posto, dopo l'assegnazione dei turni;
+// il voto non si ritira quando il turno ha già 2 voti.
+export function canVoteUnlock({ viewer, shift, unlock, on, scheduled = true }) {
+  if (!viewer || !scheduled || !SHIFT_KEYS.includes(shift)) return false;
+  if (on) return true;
+  return unlockList(unlock, shift).includes(viewer) && unlockList(unlock, shift).length < UNLOCK_NEEDED;
+}
+export const withUnlock = (unlock, shift, seat, on) => ({ ...(unlock || {}), [shift]: withVote(unlockList(unlock, shift), seat, on) });
+
 export const shiftDay = (shift) => (shift.startsWith('sat') ? 'sat' : 'sun');
 export const shiftPart = (shift) => shift.slice(-1); // 'A' | 'B'
 // Il pasto che deve proporre chi ha quel turno: pranzo per la mattina, cena per il pomeriggio
@@ -34,13 +53,13 @@ export function mealOfShift(shift) {
 
 // Specchio delle regole Firestore su slot/{s}, assign/{s} e plans/{s}: stessa condizione.
 // slots = { s1: {shift}, ... } (nel backend vero ogni documento è letto a parte, qui basta la mappa).
-// Il titolare legge sempre; gli altri membri solo quando il turno assegnato al posto è iniziato o i 4 voti sono arrivati.
-export function canReadSlot({ viewer, owner, slots, votes, now, shifts }) {
+// Il titolare legge sempre; gli altri membri solo quando il turno assegnato al posto è sbloccato (almeno 2 persone diverse
+// in unlock[turno]) o i 4 voti "rivela tutto" sono arrivati. Nessuno sblocco a orario: `now` e `shifts` non contano più.
+export function canReadSlot({ viewer, owner, slots, votes, unlock }) {
   if (!viewer) return false;
   if (viewer === owner) return true;
   if (!slots || !slots[owner]) return false;
-  if (Object.keys(votes || {}).length === 4) return true;
-  return now >= new Date(shifts[slots[owner].shift].start);
+  return isRevealed({ unlock, votes, shift: slots[owner].shift });
 }
 export const canReadAssign = canReadSlot;
 export const canReadPlan = canReadSlot;
@@ -108,10 +127,10 @@ export function checkConstraints({ kind, endMin, driveMin, cfg = CONFIG }) {
   const info = [];
   if (kind === 'A') {
     if (endMin > A_END) warnings.push(`Il turno finisce alle ${fmtHM(endMin)}: deve finire entro le ${fmtHM(A_END)}.`);
-    if (driveMin > cfg.handoffMaxMin) warnings.push(`Da lì a Tirana servono ${Math.round(driveMin)} minuti di guida: alle ${fmtHM(A_END)} l'auto deve essere entro ${cfg.handoffMaxMin} minuti da Tirana.`);
+    if (driveMin > cfg.handoffMaxMin) warnings.push(`Da lì a casa servono ${Math.round(driveMin)} minuti di guida: alle ${fmtHM(A_END)} l'auto deve essere entro ${cfg.handoffMaxMin} minuti da casa.`);
   } else {
     if (endMin > B_END) warnings.push(`Il turno finisce alle ${fmtHM(endMin)}: deve finire entro le ${fmtHM(B_END)}.`);
-    info.push(`Rientro a Tirana: circa ${Math.round(driveMin)} minuti di guida, arrivo verso le ${fmtHM(Math.round(endMin + driveMin))}.`);
+    info.push(`Rientro a casa: circa ${Math.round(driveMin)} minuti di guida, arrivo verso le ${fmtHM(Math.round(endMin + driveMin))}.`);
   }
   return { ok: warnings.length === 0, warnings, info };
 }
@@ -193,12 +212,13 @@ function stopPenalty(s, arrive, depart) {
 
 // Ordine migliore delle tappe: minimizza guida + penalità partendo da `start` ({lat, lng}) a `startMin` (minuti dall'inizio del giorno).
 // Fino a 8 tappe prova tutti gli ordini (a parità resta l'ordine di partenza); oltre usa il vicino più vicino e poi 2-opt.
-// Conta anche il rientro a Tirana e, per il turno A (part 'A'), una penalità forte oltre handoffMaxMin da Tirana.
-// -> { order: [indici], driveMin (rientro compreso), gainMin } con gainMin = costo dell'ordine attuale meno costo del migliore (minuti equivalenti)
-export function bestOrder(stops, start, startMin, est = estDrive, { part = null, center = CONFIG.center } = {}) {
+// Conta anche il ritorno al punto `end` (casa per i piani, anche per la giornata a Tirana) e, per il turno A (part 'A'), una penalità forte
+// oltre handoffMaxMin da casa. `est` è la stima in minuti tra due punti (guida o a piedi).
+// -> { order: [indici], driveMin (ritorno compreso), gainMin } con gainMin = costo dell'ordine attuale meno costo del migliore (minuti equivalenti)
+export function bestOrder(stops, start, startMin, est = estDrive, { part = null, end = CONFIG.home } = {}) {
   const n = stops.length;
   const d0 = stops.map((s) => est(start, s));
-  const dBack = stops.map((s) => est(s, center)); // rientro a Tirana dall'ultima tappa
+  const dBack = stops.map((s) => est(s, end)); // ritorno dall'ultima tappa
   const d = stops.map((a) => stops.map((b) => est(a, b)));
   const run = (ord) => {
     let t = startMin;
@@ -217,7 +237,7 @@ export function bestOrder(stops, start, startMin, est = estDrive, { part = null,
     if (prev >= 0) {
       drive += dBack[prev];
       cost += dBack[prev];
-      if (part === 'A') cost += OVER * Math.max(0, dBack[prev] - CONFIG.handoffMaxMin); // il turno A deve finire entro handoffMaxMin da Tirana
+      if (part === 'A') cost += OVER * Math.max(0, dBack[prev] - CONFIG.handoffMaxMin); // il turno A deve finire entro handoffMaxMin da casa
     }
     return { drive, cost };
   };
@@ -271,7 +291,7 @@ export function judgePlan({ part, stops, timeline, backMin }) {
   const yellow = [];
   const over = Math.round(timeline.end - limit);
   if (over > 0) red.push(`Sfori le ${fmtHM(limit)} di ${over} minuti`);
-  if (part === 'A' && backMin > CONFIG.handoffMaxMin) red.push(`Finisci a ${Math.round(backMin)} minuti di guida da Tirana: alle ${fmtHM(A_END)} l'auto deve essere entro ${CONFIG.handoffMaxMin}`);
+  if (part === 'A' && backMin > CONFIG.handoffMaxMin) red.push(`Finisci a ${Math.round(backMin)} minuti di guida da casa: alle ${fmtHM(A_END)} l'auto deve essere entro ${CONFIG.handoffMaxMin}`);
   if (!checkConstraints({ kind: part, endMin: timeline.end, driveMin: backMin }).ok && !red.length) red.push('Il piano non rispetta i vincoli del turno');
   stops.forEach((s, i) => {
     const t = timeline.items[i];
@@ -298,10 +318,10 @@ export function planSummary(stops, legs) {
   };
 }
 
-// Avvisi sulla durata (prima di sapere il turno), viaggi compresi. driveMin = guida dalla partenza (Tirana) alla prima tappa.
+// Avvisi sulla durata (prima di sapere il turno), viaggi compresi. driveMin = guida dalla partenza (casa) alla prima tappa.
 export function durationWarnings(durMin, driveMin = 0) {
   const tot = durMin + driveMin;
-  const det = `${fmtDur(durMin)}${driveMin ? `, più ${Math.round(driveMin)} minuti di guida da Tirana` : ''}`;
+  const det = `${fmtDur(durMin)}${driveMin ? `, più ${Math.round(driveMin)} minuti di guida da casa` : ''}`;
   if (tot > Math.max(LIMIT_A, LIMIT_B)) {
     return [`Durata stimata ${det}: non entra in nessun turno (mattina e pomeriggio durano 4 ore, guida compresa). Ideale: 3-3,5 ore.`];
   }
@@ -327,9 +347,10 @@ function planPenalty(sm, start) {
 }
 
 // Scomposizione del costo di un'assegnazione: map = { satA: riassunto, satB, sunA, sunB }
-// A parte alle 09:00 da Tirana, B alle 15:00 dal posto del pranzo (area dove finisce A): la guida fino alla prima tappa conta nel turno.
+// A parte alle 09:00 da casa, B alle 15:00 dal posto del pranzo (area dove finisce A): la guida fino alla prima tappa conta nel turno.
+// `home` (default CONFIG.home) è la partenza di A e il punto di rientro dopo B.
 // -> { driveMin (guida di avvicinamento e rientro), overMin (minuti oltre il turno), penalty (luce/sera fuori orario), cost }
-export function scheduleBreakdown(map, center = CONFIG.center, est = estDrive) {
+export function scheduleBreakdown(map, home = CONFIG.home, est = estDrive) {
   let total = 0;
   let driveMin = 0;
   let overMin = 0;
@@ -337,13 +358,13 @@ export function scheduleBreakdown(map, center = CONFIG.center, est = estDrive) {
   for (const day of ['sat', 'sun']) {
     const A = map[day + 'A'];
     const B = map[day + 'B'];
-    const appA = est(center, cellPoint(A.startCell));
+    const appA = est(home, cellPoint(A.startCell));
     const startA = A_START + appA;
     const endA = startA + A.durMin;
     const ab = est(cellPoint(A.endCell), cellPoint(B.startCell));
     const startB = B_START + ab;
     const endB = startB + B.durMin;
-    const back = est(cellPoint(B.endCell), center); // rientro: conta nel costo, senza limite
+    const back = est(cellPoint(B.endCell), home); // rientro a casa: conta nel costo, senza limite
     total += appA + ab + back;
     driveMin += appA + ab + back;
     const over = Math.max(0, endA - A_END) + Math.max(0, endB - B_END);
@@ -357,16 +378,16 @@ export function scheduleBreakdown(map, center = CONFIG.center, est = estDrive) {
 }
 
 // Costo di un'assegnazione (vedi scheduleBreakdown)
-export const scheduleCost = (map, center = CONFIG.center, est = estDrive) => scheduleBreakdown(map, center, est).cost;
+export const scheduleCost = (map, home = CONFIG.home, est = estDrive) => scheduleBreakdown(map, home, est).cost;
 
 // Prova le 24 permutazioni dei turni usando solo i riassunti; a parità vince la prima in ordine lessicografico.
 // -> { slots: { s1: {shift}, ... }, cost }
-export function scheduleShifts(summaries, center = CONFIG.center, est = estDrive) {
+export function scheduleShifts(summaries, home = CONFIG.home, est = estDrive) {
   let best = null;
   for (const perm of PERMS) {
     const map = {};
     SHIFT_KEYS.forEach((k, i) => { map[k] = summaries[perm[i]]; });
-    const cost = scheduleCost(map, center, est);
+    const cost = scheduleCost(map, home, est);
     if (!best || cost < best.cost - 1e-9) best = { cost, perm };
   }
   const slots = {};
@@ -389,24 +410,27 @@ export const mapOfSlots = (slots, summaries) => Object.fromEntries(SEATS.map((s)
 // basis = fotografia usata per i turni attuali (schedule/result.basis), summaries = riassunti di adesso.
 // -> null, oppure { basis: nuova fotografia, gain, driveSaved, overSaved } se un'altra assegnazione costa almeno SWAP_GAIN_MIN in meno
 // (la assegnazione attuale è valutata sui riassunti di adesso) e now < deadline (inizio del turno sab A).
-export function swapProposal({ basis, summaries, now, deadline, center = CONFIG.center, est = estDrive }) {
+export function swapProposal({ basis, summaries, now, deadline, unlock, home = CONFIG.home, est = estDrive }) {
   if (!hasAllSummaries(basis) || !hasAllSummaries(summaries)) return null;
-  if (!(new Date(now) < new Date(deadline))) return null;
-  const cur = scheduleShifts(basis, center, est).slots;
-  const next = scheduleShifts(summaries, center, est);
+  if (!beforeDeadline({ now, deadline, unlock })) return null;
+  const cur = scheduleShifts(basis, home, est).slots;
+  const next = scheduleShifts(summaries, home, est);
   if (SEATS.every((s) => cur[s].shift === next.slots[s].shift)) return null;
-  const before = scheduleBreakdown(mapOfSlots(cur, summaries), center, est);
-  const after = scheduleBreakdown(mapOfSlots(next.slots, summaries), center, est);
+  const before = scheduleBreakdown(mapOfSlots(cur, summaries), home, est);
+  const after = scheduleBreakdown(mapOfSlots(next.slots, summaries), home, est);
   const gain = before.cost - after.cost;
   if (gain < SWAP_GAIN_MIN) return null;
   return { basis: basisOf(summaries), gain: Math.round(gain), driveSaved: Math.round(before.driveMin - after.driveMin), overSaved: Math.round(before.overMin - after.overMin) };
 }
 
 // Specchio delle regole su reschedule/proposal. proposal = { basis, votes: [posti], applied? }
-const beforeDeadline = ({ now, deadline }) => new Date(now) < new Date(deadline);
-export const canVoteSwap = ({ viewer, proposal, now, deadline }) => !!viewer && !!proposal && !proposal.applied && beforeDeadline({ now, deadline });
-export const canApplySwap = ({ viewer, proposal, now, deadline }) => !!viewer && !!proposal && !proposal.applied
-  && (proposal.votes || []).length === 4 && SEATS.every((s) => proposal.votes.includes(s)) && beforeDeadline({ now, deadline });
+// Lo scambio dei turni è consentito solo prima di sabato alle 09:00 e finché nessun turno è sbloccato (nessun turno con 2 voti).
+// "Davvero sbloccato" = almeno un turno con 2 voti; un solo voto (ritirabile) non blocca lo scambio
+export const anyUnlocked = (unlock) => SHIFT_KEYS.some((k) => shiftUnlocked(unlock, k));
+const beforeDeadline = ({ now, deadline, unlock }) => new Date(now) < new Date(deadline) && !anyUnlocked(unlock);
+export const canVoteSwap = ({ viewer, proposal, now, deadline, unlock }) => !!viewer && !!proposal && !proposal.applied && beforeDeadline({ now, deadline, unlock });
+export const canApplySwap = ({ viewer, proposal, now, deadline, unlock }) => !!viewer && !!proposal && !proposal.applied
+  && (proposal.votes || []).length === 4 && SEATS.every((s) => proposal.votes.includes(s)) && beforeDeadline({ now, deadline, unlock });
 // Aggiunge o toglie solo il proprio posto
 export const withVote = (votes, seat, on) => (on ? [...new Set([...(votes || []), seat])] : (votes || []).filter((x) => x !== seat));
 
@@ -425,28 +449,27 @@ export function fail(code, message) {
 
 // ---------- Pranzo e cena ----------
 // Specchio delle regole su meals/{id}. Pranzo: lo propone chi ha la mattina del giorno; cena: chi ha il pomeriggio.
-// Le proposte si leggono dall'inizio del turno A del giorno (o con i 4 voti "rivela tutto").
+// Le proposte si leggono quando il turno A del giorno è sbloccato (o con i 4 voti "rivela tutto").
 export const MEAL_IDS = ['sat-pranzo', 'sat-cena', 'sun-pranzo', 'sun-cena'];
 const MEAL_AUTHOR = { 'sat-pranzo': 'satA', 'sat-cena': 'satB', 'sun-pranzo': 'sunA', 'sun-cena': 'sunB' };
 export const mealAuthorShift = (id) => MEAL_AUTHOR[id];
 export const mealOpenShift = (id) => (id.startsWith('sat') ? 'satA' : 'sunA');
 
-const mealVisible = ({ id, votes, now, shifts }) =>
-  Object.keys(votes || {}).length === 4 || now >= new Date(shifts[mealOpenShift(id)].start);
+const mealVisible = ({ id, votes, unlock }) => isRevealed({ unlock, votes, shift: mealOpenShift(id) });
 
 // slots = { s1: {shift}, ... } come per canReadSlot
-export function canReadMeal({ viewer, id, slots, votes, now, shifts }) {
+export function canReadMeal({ viewer, id, slots, votes, unlock, now, shifts }) {
   if (!viewer || !MEAL_AUTHOR[id] || !slots?.[viewer]) return false;
-  return slots[viewer].shift === MEAL_AUTHOR[id] || mealVisible({ id, votes, now, shifts });
+  return slots[viewer].shift === MEAL_AUTHOR[id] || mealVisible({ id, votes, unlock });
 }
 export function canWriteMeal({ viewer, id, slots, now, shifts }) {
   if (!viewer || !MEAL_AUTHOR[id] || !slots?.[viewer]) return false;
   return slots[viewer].shift === MEAL_AUTHOR[id] && now < new Date(shifts[MEAL_AUTHOR[id]].end);
 }
 // seat = la chiave del voto che si scrive (deve essere la propria), idx = indice della proposta, n = quante sono
-export function canVoteMeal({ viewer, seat, id, idx, n, slots, votes, now, shifts }) {
+export function canVoteMeal({ viewer, seat, id, idx, n, slots, votes, unlock }) {
   if (!viewer || seat !== viewer || !MEAL_AUTHOR[id] || !slots?.[viewer]) return false;
-  return Number.isInteger(idx) && idx >= 0 && idx < n && mealVisible({ id, votes, now, shifts });
+  return Number.isInteger(idx) && idx >= 0 && idx < n && mealVisible({ id, votes, unlock });
 }
 
 const inAlbania = (lat, lng) => typeof lat === 'number' && typeof lng === 'number'
@@ -504,17 +527,120 @@ export function validAlts(items) {
   return Array.isArray(items) && items.length <= ALTS_MAX && items.every((a) => a && typeof a === 'object'
     && typeof a.title === 'string' && a.title.trim().length >= 1 && a.title.length <= ALT_TITLE_MAX
     && Array.isArray(a.stops) && a.stops.length <= ALT_STOPS_MAX
-    && a.stops.every(validStop));
+    && a.stops.every(validStop)
+    && (a.manualOrder === undefined || a.manualOrder === true));
 }
 
 // Rende principale l'alternativa `idx`: il vecchio principale prende il suo posto (o sparisce se era vuoto).
 // -> { main: stops, items } oppure null se l'alternativa non esiste o è vuota.
-export function swapWithMain(mainStops, items, idx) {
+// L'ordine manuale (manualOrder) segue le tappe: va al nuovo principale e al vecchio principale che diventa alternativa.
+export function swapWithMain(mainStops, items, idx, mainManual = false) {
   const alt = items?.[idx];
   if (!alt || !alt.stops.length) return null;
-  const rest = items.map((a, i) => (i === idx ? (mainStops.length ? { title: OLD_MAIN_TITLE, stops: mainStops } : null) : a)).filter(Boolean);
-  return { main: alt.stops, items: rest };
+  const old = mainStops.length ? { title: OLD_MAIN_TITLE, stops: mainStops, ...(mainManual ? { manualOrder: true } : {}) } : null;
+  const rest = items.map((a, i) => (i === idx ? old : a)).filter(Boolean);
+  return { main: alt.stops, mainManual: alt.manualOrder === true, items: rest };
 }
 
 // Una riga per il contesto AI: titoli e numero di tappe, niente di più
 export const describeAlts = (items) => (items || []).map((a) => `"${a.title}" (${a.stops.length} ${a.stops.length === 1 ? 'tappa' : 'tappe'})`).join('; ');
+
+// ---------- Punto di partenza e ordine automatico ----------
+// Partenza del piano: A da casa; B dal posto del pranzo, altrimenti dall'area del passaggio di consegne, altrimenti da casa
+// (anche quando il turno non è ancora noto). lunch e handoffPoint sono { lat, lng } o null.
+export const startPoint = ({ part, lunch = null, handoffPoint = null, home = CONFIG.home }) => (part === 'B' ? (lunch || handoffPoint || home) : home);
+
+// ---------- Link a Google Maps ----------
+const MAPS_URL = 'https://www.google.com/maps/dir/?api=1';
+export const MAPS_MAX_WAYPOINTS = 9;
+export const MAPS_NOTE = 'Si apre con tutte le tappe nell\'app Google Maps';
+export const mapsNoteNeeded = (l) => l.to - l.from > 3; // più di 3 tappe intermedie
+const coord = (p) => `${Number(p.lat).toFixed(6)},${Number(p.lng).toFixed(6)}`;
+// origin (facoltativa: senza, Google usa la posizione attuale), stops = tappe intermedie, destination, mode 'driving' | 'walking'.
+// Oltre 9 tappe intermedie divide in più link: la parte dopo parte dall'ultima tappa della precedente.
+// -> [{ part, parts, url, from, to }] con from/to = numero di tappe (intermedie e destinazione) coperte, da 1
+export function mapsLink({ origin = null, stops = [], destination, mode = 'driving' }) {
+  if (!destination) return [];
+  const travelmode = mode === 'walking' ? 'walking' : 'driving';
+  const rest = [...stops, destination];
+  const chunks = [];
+  let from = origin;
+  let n = 0;
+  while (rest.length) {
+    const take = rest.length > MAPS_MAX_WAYPOINTS + 1 ? MAPS_MAX_WAYPOINTS + 1 : rest.length;
+    const group = rest.splice(0, take);
+    const dest = group.pop();
+    chunks.push({ origin: from, way: group, dest, from: n + 1, to: n + group.length + 1 });
+    n += group.length + 1;
+    from = dest;
+  }
+  return chunks.map((c, i) => ({
+    part: i + 1, parts: chunks.length, from: c.from, to: c.to,
+    url: `${MAPS_URL}${c.origin ? `&origin=${coord(c.origin)}` : ''}&destination=${coord(c.dest)}${c.way.length ? `&waypoints=${c.way.map(coord).join('%7C')}` : ''}&travelmode=${travelmode}`,
+  }));
+}
+// Link di un piano a tappe in ordine: turno A origine casa, altrimenti origine omessa; destinazione l'ultima tappa
+export const planLinks = (stops, { part = null, home = CONFIG.home, mode = 'driving' } = {}) => (stops?.length
+  ? mapsLink({ origin: part === 'A' ? home : null, stops: stops.slice(0, -1), destination: stops.at(-1), mode })
+  : []);
+
+// ---------- Giornata a Tirana insieme ----------
+export const TIRANA_MAX = 40;
+export const WALK_KMH = 4.5;
+export const WALK_FACTOR = 1.3;
+export const TIRANA_START_MIN = 10 * 60; // partenza predefinita
+// A piedi: linea d'aria x 1,3 a 4,5 km/h, in minuti
+export const estWalk = (a, b) => Math.round((haversine(a, b) * WALK_FACTOR / WALK_KMH) * 60);
+export const inTirana = (p, cfg = CONFIG) => haversine(p, cfg.center) <= cfg.tiranaRadiusKm;
+// Riquadro di Tirana per le regole Firestore (che non calcolano distanze): contiene il cerchio di 8 km
+export const TIRANA_BOX = { lat: [41.255, 41.4], lng: [19.72, 19.915] };
+const inBox = (x) => typeof x.lat === 'number' && typeof x.lng === 'number'
+  && x.lat >= TIRANA_BOX.lat[0] && x.lat <= TIRANA_BOX.lat[1] && x.lng >= TIRANA_BOX.lng[0] && x.lng <= TIRANA_BOX.lng[1];
+// Specchio di validPlace nelle regole (tirana/{id})
+export function validPlace(x) {
+  if (!x || typeof x !== 'object') return false;
+  const keys = Object.keys(x);
+  const all = ['name', 'lat', 'lng', 'dur', 'cost', 'note', 'by', 'picked', 'at', 'created'];
+  if (!keys.every((k) => all.includes(k)) || !['name', 'lat', 'lng', 'dur', 'by', 'picked', 'at'].every((k) => keys.includes(k))) return false;
+  return typeof x.name === 'string' && x.name.length >= 1 && x.name.length <= 80 && inBox(x)
+    && Number.isInteger(x.dur) && x.dur >= 5 && x.dur <= 480
+    && (x.cost === undefined || (Number.isInteger(x.cost) && x.cost >= 0 && x.cost <= STOP_COST_MAX))
+    && (x.note === undefined || (typeof x.note === 'string' && x.note.length <= 160))
+    && SEATS.includes(x.by) && typeof x.picked === 'boolean';
+}
+// Chi può scrivere: crea solo con il proprio posto come autore; modifica e toglie solo l'autore; chiunque cambia solo "picked"
+export const canCreatePlace = ({ viewer, place }) => !!viewer && place?.by === viewer && validPlace(place);
+export const canEditPlace = ({ viewer, old, place }) => !!viewer && old?.by === viewer && place?.by === viewer && validPlace(place);
+export const canPickPlace = ({ viewer, old, place }) => !!viewer && !!old && typeof place?.picked === 'boolean'
+  && JSON.stringify({ ...old, picked: 0 }) === JSON.stringify({ ...place, picked: 0 });
+export const canDeletePlace = ({ viewer, old }) => !!viewer && old?.by === viewer;
+export const tiranaLabel = (day = CONFIG.tiranaDay) => {
+  if (!day) return 'Giornata a Tirana';
+  const t = new Date(`${day}T12:00:00+01:00`);
+  if (Number.isNaN(t.getTime())) return 'Giornata a Tirana';
+  const d = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', weekday: 'long', day: 'numeric', month: 'long' }).format(t);
+  return `${d.charAt(0).toUpperCase()}${d.slice(1)} a Tirana`; // "Lunedì 7 dicembre a Tirana"
+};
+
+// Percorso ottimale tra i posti scelti: parte e torna a casa. mode 'walk' (a piedi) | 'drive' (in macchina); startMin = minuti dall'inizio del giorno.
+// -> { order: [indici], items: [{ place, arrive, depart }], moveMin (spostamenti, ritorno compreso), backAt (arrivo a casa), totalMin, costTotal, mode }
+export function tiranaRoute({ places, mode = 'walk', startMin = TIRANA_START_MIN, home = CONFIG.home }) {
+  const est = mode === 'drive' ? estDrive : estWalk;
+  const r = bestOrder(places, home, startMin, est, { end: home });
+  let t = startMin;
+  let prev = home;
+  const items = r.order.map((i) => {
+    const place = places[i];
+    const arrive = t + est(prev, place);
+    t = arrive + (place.dur || 0);
+    prev = place;
+    return { place, arrive, depart: t };
+  });
+  const backAt = places.length ? t + est(prev, home) : startMin;
+  const costTotal = places.reduce((a, p) => a + (Number.isInteger(p.cost) && p.cost > 0 ? p.cost : 0), 0);
+  return { order: r.order, items, moveMin: r.driveMin, backAt, totalMin: backAt - startMin, costTotal, mode };
+}
+// Link del percorso: parte e arriva a casa, le tappe in mezzo (a piedi o in macchina)
+export const tiranaLinks = (route, { home = CONFIG.home } = {}) => (route.items.length
+  ? mapsLink({ origin: home, stops: route.items.map((x) => x.place), destination: home, mode: route.mode === 'drive' ? 'driving' : 'walking' })
+  : []);

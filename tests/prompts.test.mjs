@@ -11,7 +11,7 @@ test('mealPrompt: pranzo e cena senza segnaposto, con la preposizione giusta', (
     assert.ok(p.includes("dall'ultima tappa"), kind);
   }
   assert.match(mealPrompt(ctx, 'pranzo'), /si riparte alle 15:00/);
-  assert.match(mealPrompt({ ...ctx, lastStop: null }, 'cena'), /guida da Tirana/);
+  assert.match(mealPrompt({ ...ctx, lastStop: null }, 'cena'), /guida da casa/);
 });
 
 test('systemPrompt e planPrompt: conoscono le alternative e le varianti, senza segnaposto', async () => {

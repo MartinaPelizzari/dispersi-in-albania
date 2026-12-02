@@ -1,7 +1,8 @@
 // Riepilogo e rivelazione: fetta, turno e piano di un altro compaiono solo quando sono rivelati
-// (inizio del suo turno, oppure voto unanime). Prima il client non ha nessun dato: la lettura è negata dalle regole.
+// (turno sbloccato da almeno 2 persone, oppure "rivela tutto" con 4 voti). Prima il client non ha nessun dato: la lettura è negata dalle regole.
 import { now } from '../clock.js';
-import { SEATS, MEAL_IDS, tallyMeal } from '../logic.js';
+import { SEATS, MEAL_IDS, tallyMeal, planLinks, shiftPart, MAPS_NOTE, mapsNoteNeeded } from '../logic.js';
+import { unlockPanel, TURN_NAMES } from './unlock.js';
 import { mealWatcher, mealIsOpen } from './meal-watch.js';
 import { ZONES } from '../zone.js';
 import { h, clear, SHIFT_NAMES, hours, levelBadge, icon, avatar, zoneTag } from './dom.js';
@@ -46,8 +47,8 @@ export function mount(root, ctx) {
     if (!st.drawn) { ctx.go('/lobby'); return; }
     clear(view);
     const votes = Object.keys(st.trip.votes || {});
-    const vk = votes.sort().join();
-    const forced = vk !== votesKey; // un voto nuovo può aver sbloccato tutto: si riprova subito
+    const vk = votes.sort().join() + JSON.stringify(st.trip.unlock || {});
+    const forced = vk !== votesKey; // un voto nuovo (o uno sblocco) può aver aperto qualcosa: si riprova subito
     votesKey = vk;
     const iVoted = !!st.trip.votes?.[ctx.seat];
     const cards = [];
@@ -72,7 +73,7 @@ export function mount(root, ctx) {
       if (!a) {
         cards.push(h('section', { class: 'person-card is-sealed' }, head,
           h('div', null, h('span', { class: 'stamp' }, 'Segreto')),
-          h('p', { class: 'hint' }, 'Si apre quando inizia il suo turno')));
+          h('p', { class: 'hint' }, 'Si apre quando il suo turno viene sbloccato')));
         continue;
       }
       head.append(zoneTag(a.zone));
@@ -88,15 +89,25 @@ export function mount(root, ctx) {
         !p ? h('p', { class: 'hint' }, 'Carico...')
           : p.secret ? h('p', { class: 'hint' }, 'Piano ancora segreto.')
           : !stops.length ? h('p', { class: 'hint' }, 'Nessuna tappa inserita.')
-          : [h('ol', { class: 'timeline' }, stops.map((y, n) => h('li', { class: 'tl-item' },
+          : [mapsBlock(a, sl, stops), h('ol', { class: 'timeline' }, stops.map((y, n) => h('li', { class: 'tl-item' },
               h('span', { class: 'tl-time' }, y.dur ? `${y.dur}'` : ''),
               h('span', { class: 'tl-rail' }, h('span', { class: 'tl-dot' }, n + 1)),
               h('div', { class: 'tl-body' }, h('div', { class: 'tl-title' }, h('strong', null, y.name), levelBadge(y.check)), y.tag || stopCost(y) ? h('p', { class: 'tl-clock' }, [y.tag ? TAG_LABELS[y.tag] || '' : '', stopCost(y) ? `${y.tag ? ' · ' : ''}${stopCost(y)} € a persona` : ''].join('')) : null, y.note ? h('p', { class: 'tl-note' }, y.note) : null)))), h('p', { class: 'plan-cost' }, `Costo delle tappe: ${planCost(stops)} € a persona`)],
         altList));
     }
+    // "Apri in Google Maps" per un piano sbloccato, con titolo tipo "Fetta Nord, sabato mattina"
+    function mapsBlock(a, sl, list) {
+      const links = planLinks(list, { part: sl ? shiftPart(sl.shift) : null });
+      if (!links.length) return null;
+      const title = `Fetta ${ZONES[a.zone].name}${sl ? `, ${TURN_NAMES[sl.shift].toLowerCase()}` : ''}`;
+      return h('div', { class: 'maps-box stack tight' }, links.map((l) => h('div', { class: 'maps-part' },
+        h('a', { class: 'btn btn--secondary btn--sm', href: l.url, target: '_blank', rel: 'noopener', 'aria-label': `Apri in Google Maps: ${title}${l.parts > 1 ? `, parte ${l.part}` : ''}` }, icon('ExternalLink', { size: 16 }), `Apri in Google Maps${l.parts > 1 ? `, parte ${l.part}` : ''}`),
+        h('span', { class: 'hint' }, `${title}${l.parts > 1 ? `, parte ${l.part}` : ''}: ${list.slice(l.from - 1, l.to).map((y) => y.name).join(' → ')}`),
+        mapsNoteNeeded(l) ? h('span', { class: 'hint' }, `${MAPS_NOTE}.`) : null)));
+    }
     // Vista d'insieme per giorno: mattina, pranzo vincitore, pomeriggio, cena vincitrice
     const mealLine = (id) => {
-      if (!mealIsOpen(ctx, id)) return 'Segreto fino alle 09:00';
+      if (!mealIsOpen(ctx, id)) return 'Segreto finché la mattina non è sbloccata';
       const d = watcher.data[id];
       if (!d) return 'Carico...';
       if (!d.meal) return 'Nessuna proposta';
@@ -115,6 +126,7 @@ export function mount(root, ctx) {
           .map(([t, v]) => h('li', null, h('span', { class: 'eyebrow' }, t), h('span', null, v))))));
     const all = open === 4;
     const voters = SEATS.map((v) => avatar(st.trip.names[SEATS.indexOf(v)], votes.includes(v) ? 'is-voted' : ''));
+    const unlockCard = all ? null : unlockPanel(ctx);
     const voteCard = all ? null : h('section', { class: 'card vote' },
       h('div', { class: 'vote-avatars' }, voters),
       h('p', { class: 'note', role: 'status' }, `${votes.length} su 4 hanno votato${votes.length ? ` (${votes.map((v) => st.trip.names[SEATS.indexOf(v)]).join(', ')})` : ''}`),
@@ -125,8 +137,9 @@ export function mount(root, ctx) {
     view.append(...[
       h('header', { class: 'page-head' },
         h('h1', null, all ? 'Il viaggio, tutto insieme' : 'Rivelazione'),
-        h('p', { class: 'hint' }, all ? 'Ecco gli itinerari di tutti.' : 'Fetta, turno e piano degli altri si aprono quando inizia il turno di chi li ha. Oppure, quando lo decidete tutti e 4, "rivela tutto".')),
-      all ? mapCard : voteCard,
+        h('p', { class: 'hint' }, all ? 'Ecco gli itinerari di tutti.' : 'Fetta, turno e piano degli altri si aprono quando almeno 2 persone sbloccano quel turno. Oppure, quando lo decidete tutti e 4, "rivela tutto".')),
+      all ? mapCard : unlockCard,
+      all ? null : voteCard,
       ...dayCards,
       h('div', { class: 'people' }, cards),
       all ? null : mapCard].filter(Boolean));

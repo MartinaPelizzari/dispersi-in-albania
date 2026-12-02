@@ -5,7 +5,7 @@ import { getFirebaseApp } from './firebase-app.js';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import {
   getFirestore, doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction,
-  onSnapshot, serverTimestamp, Timestamp, arrayUnion, arrayRemove,
+  onSnapshot, serverTimestamp, Timestamp, arrayUnion, arrayRemove, deleteField,
 } from 'firebase/firestore';
 
 const app = await getFirebaseApp();
@@ -45,7 +45,8 @@ const seatNum = (s) => Number(s.slice(1));
 function normTrip(d) {
   const shifts = {};
   for (const [k, v] of Object.entries(d.shifts || {})) shifts[k] = { start: iso(v.start), end: iso(v.end) };
-  return { names: d.names, shifts, votes: d.votes || {}, createdAt: iso(d.createdAt) };
+  // unlock è facoltativo: i documenti vecchi non lo hanno e valgono come vuoti
+  return { names: d.names, shifts, votes: d.votes || {}, unlock: d.unlock || {}, createdAt: iso(d.createdAt) };
 }
 const clean = (x) => JSON.parse(JSON.stringify(x)); // Firestore rifiuta i valori undefined
 
@@ -118,7 +119,7 @@ export default {
   // Stato per il client: trip, seats, drawn (fette estratte), mine (SOLO la mia fetta), summaries (riassunti dei piani: aree
   // approssimate, leggibili dai membri), scheduled (turni assegnati), slot (SOLO il mio turno), handoffs (solo se ho il turno B).
   watchTrip(code, seat, cb) {
-    const st = { trip: null, seats: {}, drawn: false, mine: null, summaries: {}, scheduled: false, basis: null, proposal: null, slot: null, handoffs: {} };
+    const st = { trip: null, seats: {}, drawn: false, mine: null, summaries: {}, scheduled: false, basis: null, proposal: null, slot: null, handoffs: {}, home: null };
     // Lo stato parte solo quando tutto è stato letto almeno una volta: così una ricarica non passa dalla sala d'attesa.
     const need = new Set(seat ? ['trip', 'seats', 'marker', 'mine', 'summ', 'sched', 'resched', 'slot'] : ['trip', 'seats']);
     const emit = () => {
@@ -138,6 +139,8 @@ export default {
     if (seat) {
       let offHandoff = null;
       let handoffDay = null;
+      // casa precisa (private/home, scritta dall'amministratore, leggibile solo dai membri): se manca o la lettura è negata resta CONFIG.home
+      off.push(onSnapshot(sub(code, 'private', 'home'), (s) => { st.home = s.exists() ? s.data() : null; emit(); }, () => { st.home = null; }));
       off.push(onSnapshot(sub(code, 'draw', 'result'), (s) => { st.drawn = s.exists(); got('marker'); }, err));
       off.push(onSnapshot(sub(code, 'assign', seat), (s) => { st.mine = s.exists() ? s.data() : null; got('mine'); }, err));
       off.push(onSnapshot(collection(db, 'trips', code, 'summary'), (qs) => {
@@ -274,10 +277,11 @@ export default {
     }
   },
 
-  async savePlan(code, seat, stops) {
+  // manualOrder (facoltativo) c'è solo quando la persona ha messo l'ordine a mano; assente = ordine automatico
+  async savePlan(code, seat, stops, manualOrder = false) {
     await uid();
     try {
-      await setDoc(sub(code, 'plans', seat), { stops: clean(stops), updatedAt: serverTimestamp() });
+      await setDoc(sub(code, 'plans', seat), { stops: clean(stops), ...(manualOrder ? { manualOrder: true } : {}), updatedAt: serverTimestamp() });
     } catch (e) {
       if (denied(e)) throw fail('closed', 'Il turno è finito o il posto non è tuo: il piano non si può salvare.');
       throw e;
@@ -333,6 +337,66 @@ export default {
   async vote(code, seat) {
     await uid();
     await updateDoc(tripRef(code), { [`votes.${seat}`]: true });
+  },
+
+  // Sblocco di un turno ('satA' ecc.): aggiunge o toglie solo il proprio posto; con 2 voti non si ritira più (lo nega la regola)
+  async voteUnlock(code, seat, shift, on) {
+    await uid();
+    try {
+      await updateDoc(tripRef(code), { [`unlock.${shift}`]: on ? arrayUnion(seat) : arrayRemove(seat) });
+    } catch (e) {
+      if (denied(e)) throw fail('denied', on ? 'Non riesco a dare il via: i turni non sono ancora assegnati.' : 'Il voto non si può più ritirare: il turno è già sbloccato.');
+      throw e;
+    }
+  },
+
+  // Giornata a Tirana insieme: un documento per posto (tirana/{id}), visibile a tutti i membri. cb({ places }) | cb({ error })
+  watchTirana(code, cb) {
+    let off = () => {};
+    let dead = false;
+    uid().then(() => {
+      if (dead) return;
+      off = onSnapshot(collection(db, 'trips', code, 'tirana'),
+        (qs) => { const places = []; qs.forEach((d) => places.push({ ...d.data(), id: d.id, at: iso(d.data().at), created: iso(d.data().created) })); cb({ places }); },
+        (e) => cb(denied(e) ? { places: [] } : { error: e }));
+    }).catch((e) => cb({ error: e }));
+    return () => { dead = true; off(); };
+  },
+
+  // Crea o riscrive un proprio posto (by = il proprio posto, at = ora del server)
+  async savePlace(code, seat, id, place) {
+    await uid();
+    try {
+      await setDoc(sub(code, 'tirana', id), { ...clean({ ...place, id: undefined }), by: seat, created: serverTimestamp(), at: serverTimestamp() });
+    } catch (e) {
+      if (denied(e)) throw fail('denied', 'Non riesco a salvare il posto: non è tuo o i dati non sono validi.');
+      throw e;
+    }
+  },
+
+  // L'autore cambia solo i campi toccati (più `at`): `picked` e `created` non si riscrivono. undefined = campo tolto.
+  async updatePlace(code, id, patch) {
+    await uid();
+    const data = { at: serverTimestamp() };
+    for (const [k, v] of Object.entries(patch)) data[k] = v === undefined ? deleteField() : v;
+    try { await updateDoc(sub(code, 'tirana', id), data); } catch (e) {
+      if (denied(e)) throw fail('denied', 'Non riesco a salvare il posto: non è tuo o i dati non sono validi.');
+      throw e;
+    }
+  },
+
+  // Qualunque membro: solo il campo "Da vedere"
+  async pickPlace(code, id, on) {
+    await uid();
+    await updateDoc(sub(code, 'tirana', id), { picked: !!on });
+  },
+
+  async deletePlace(code, id) {
+    await uid();
+    try { await deleteDoc(sub(code, 'tirana', id)); } catch (e) {
+      if (denied(e)) throw fail('denied', 'Puoi togliere solo i posti che hai aggiunto tu.');
+      throw e;
+    }
   },
 
   // Proposte per un pasto (id: 'sat-pranzo' ecc.). cb({ meal } | { secret: true } | { error }); meal = { options, votes, at } | null
