@@ -562,7 +562,7 @@ export function mount(root, ctx) {
     const btn = (n, label) => {
       const c = planCost(n === 0 ? mainStops : alts[n - 1].stops);
       return h('button', { class: 'plan-tab', type: 'button', role: 'tab', 'aria-selected': String(tab === n), tabindex: tab === n ? 0 : -1, onclick: () => showTab(n) },
-        label, verdictPill(verdicts[n], true), c ? h('span', { class: 'plan-tab-cost' }, `${c} €`) : null);
+        h('span', { class: 'plan-tab-label' }, label), verdictPill(verdicts[n], true), c ? h('span', { class: 'plan-tab-cost' }, `${c} €`) : null);
     };
     tabsBox.append(btn(0, 'Piano principale'), ...alts.map((a, i) => btn(i + 1, a.title || defaultAltTitle(i + 1))));
     if (alts.length < ALTS_MAX && !m.closed && altsOk) tabsBox.append(h('button', { class: 'plan-tab plan-tab--add', type: 'button', onclick: addAlt }, icon('Plus', { size: 16 }), 'Aggiungi alternativa'));
