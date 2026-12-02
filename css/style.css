@@ -1118,3 +1118,12 @@ body.is-chat { --dock-b: var(--safe-b); }
 .chat-head > .stack { flex: 1 1 170px; }
 .chat-head .chat-close { order: 1; margin-left: auto; }
 .chat-head .ai-meter { order: 2; flex: 1 0 100%; }
+
+/* Safari su iPhone: il campo dell'orario ha una larghezza minima propria che allargava la colonna
+   della scheda e faceva uscire il pulsante "Crea il percorso". Colonne che possono stringersi e campi contenuti. */
+.stack { grid-template-columns: minmax(0, 1fr); }
+.stack > *, .card > * { min-width: 0; max-width: 100%; }
+input:not([type="radio"]):not([type="checkbox"]), select, textarea { min-width: 0; max-width: 100%; }
+input[type="time"], input[type="date"] { -webkit-appearance: none; appearance: none; display: block; }
+input[type="time"]::-webkit-date-and-time-value { text-align: left; }
+.btn { max-width: 100%; white-space: normal; }

@@ -2,7 +2,7 @@
 // Per i file della stessa origine vale network-first con attesa breve: con rete buona arriva la versione nuova,
 // con rete lenta o assente si usa la copia in cache e intanto la cache si aggiorna. Firebase, CDN, mappe e API esterne non passano di qui.
 // Il service worker cancella solo le sue Cache Storage: mai localStorage né IndexedDB (lì Firebase Auth tiene l'utente anonimo).
-const CACHE = 'dispersi-v10';
+const CACHE = 'dispersi-v11';
 const WAIT_MS = 2000;
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'favicon.svg',
