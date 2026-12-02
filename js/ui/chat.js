@@ -154,7 +154,8 @@ export function mount(root, ctx) {
   root.append(h('div', { class: 'chat', 'data-zone': zone },
     h('div', { class: 'chat-head' },
       h('div', { class: 'stack tight' }, h('h1', null, 'Assistente AI'), h('p', { class: 'secret-note' }, 'Conosce solo la tua fetta e il tuo piano')),
-      meter),
+      meter,
+      h('button', { class: 'btn btn--ghost btn--icon chat-close', type: 'button', 'aria-label': 'Chiudi la chat', onclick: () => ctx.closeChat() }, icon('X'))),
     planBtn,
     log, proposalBox, outNote,
     h('div', { class: 'chat-dock' }, h('div', { class: 'chips chips--scroll' }, chips), form)));

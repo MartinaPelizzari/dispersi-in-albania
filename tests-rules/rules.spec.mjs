@@ -1193,6 +1193,18 @@ describe('giornata a Tirana (tirana/{id})', () => {
     await ok(deleteDoc(T(dbOf(U.s1), 'tirana', 'p1')));
     assert.equal((await ok(getDoc(T(dbOf(U.s1), 'tirana', 'p1')))).exists(), false);
   });
+  test('locali (kind): valore valido accettato, non valido negato, senza kind resta un posto da vedere; l\'autore cambia kind, gli altri solo picked', async () => {
+    await stJoin();
+    for (const [i, k] of ['pranzo', 'cena', 'pranzo-cena', 'notte'].entries()) await ok(savePlace(dbOf(U.s1), 's1', `k${i}`, { kind: k, created: serverTimestamp() }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'kx', { kind: 'colazione' }));
+    await ko(savePlace(dbOf(U.s1), 's1', 'ky', { kind: 5 }));
+    await ok(savePlace(dbOf(U.s1), 's1', 'k9')); // senza kind: posto da vedere
+    await ok(updateDoc(T(dbOf(U.s1), 'tirana', 'k9'), { kind: 'cena', at: serverTimestamp() }));
+    await ko(updateDoc(T(dbOf(U.s1), 'tirana', 'k9'), { kind: 'brunch', at: serverTimestamp() }));
+    await ko(updateDoc(T(dbOf(U.s2), 'tirana', 'k9'), { kind: 'notte', at: serverTimestamp() }));
+    await ok(pick(dbOf(U.s3), 'k0'));
+    await ko(updateDoc(T(dbOf(U.s3), 'tirana', 'k0'), { picked: true, kind: 'notte' }));
+  });
 });
 
 describe('casa precisa (private/home)', () => {

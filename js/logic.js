@@ -42,6 +42,25 @@ export function canVoteUnlock({ viewer, shift, unlock, on, scheduled = true }) {
 }
 export const withUnlock = (unlock, shift, seat, on) => ({ ...(unlock || {}), [shift]: withVote(unlockList(unlock, shift), seat, on) });
 
+// Turno "adesso" per la schermata Missione: tra i turni sbloccati (2 voti o "rivela tutto") quello in corso, altrimenti il prossimo.
+// shifts = { satA: { start, end }, ... } (stringhe ISO); -> { key, live } oppure null se non c'è nessun turno sbloccato futuro o in corso
+export function nowShift({ unlock, votes, shifts, at }) {
+  const open = SHIFT_KEYS.filter((k) => isRevealed({ unlock, votes, shift: k }) && shifts?.[k]);
+  const t = new Date(at).getTime();
+  const live = open.find((k) => new Date(shifts[k].start).getTime() <= t && t < new Date(shifts[k].end).getTime());
+  if (live) return { key: live, live: true };
+  const next = open.find((k) => t < new Date(shifts[k].start).getTime());
+  return next ? { key: next, live: false } : null;
+}
+// Giorno del viaggio da mostrare: il giorno corrente, o il primo successivo ('sat' | 'sun' | 'mon'); 'mon' solo se c'è la giornata a Tirana.
+export function tripDayAt(at, cfg = CONFIG) {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
+  const days = [['sat', cfg.tripDates.sat], ['sun', cfg.tripDates.sun], ...(cfg.tiranaDay ? [['mon', cfg.tiranaDay]] : [])];
+  return (days.find(([, d]) => d >= today) || days.at(-1))[0];
+}
+// Costo della giornata: somma del costo delle tappe dei turni dati (liste di tappe)
+export const dayCost = (lists) => (lists || []).reduce((a, l) => a + planCost(l), 0);
+
 export const shiftDay = (shift) => (shift.startsWith('sat') ? 'sat' : 'sun');
 export const shiftPart = (shift) => shift.slice(-1); // 'A' | 'B'
 // Il pasto che deve proporre chi ha quel turno: pranzo per la mattina, cena per il pomeriggio
@@ -596,16 +615,21 @@ export const inTirana = (p, cfg = CONFIG) => haversine(p, cfg.center) <= cfg.tir
 export const TIRANA_BOX = { lat: [41.255, 41.4], lng: [19.72, 19.915] };
 const inBox = (x) => typeof x.lat === 'number' && typeof x.lng === 'number'
   && x.lat >= TIRANA_BOX.lat[0] && x.lat <= TIRANA_BOX.lat[1] && x.lng >= TIRANA_BOX.lng[0] && x.lng <= TIRANA_BOX.lng[1];
+// Dove mangiare e uscire: `kind` facoltativo sui documenti tirana/{id} (assente = posto da vedere)
+export const EAT_KINDS = ['pranzo', 'cena', 'pranzo-cena', 'notte'];
+export const EAT_LABELS = { pranzo: 'Pranzo', cena: 'Cena', 'pranzo-cena': 'Pranzo e cena', notte: 'Locale notturno' };
+export const isEatPlace = (p) => EAT_KINDS.includes(p?.kind);
 // Specchio di validPlace nelle regole (tirana/{id})
 export function validPlace(x) {
   if (!x || typeof x !== 'object') return false;
   const keys = Object.keys(x);
-  const all = ['name', 'lat', 'lng', 'dur', 'cost', 'note', 'by', 'picked', 'at', 'created'];
+  const all = ['name', 'lat', 'lng', 'dur', 'cost', 'note', 'by', 'picked', 'at', 'created', 'kind'];
   if (!keys.every((k) => all.includes(k)) || !['name', 'lat', 'lng', 'dur', 'by', 'picked', 'at'].every((k) => keys.includes(k))) return false;
   return typeof x.name === 'string' && x.name.length >= 1 && x.name.length <= 80 && inBox(x)
     && Number.isInteger(x.dur) && x.dur >= 5 && x.dur <= 480
     && (x.cost === undefined || (Number.isInteger(x.cost) && x.cost >= 0 && x.cost <= STOP_COST_MAX))
     && (x.note === undefined || (typeof x.note === 'string' && x.note.length <= 160))
+    && (x.kind === undefined || EAT_KINDS.includes(x.kind))
     && SEATS.includes(x.by) && typeof x.picked === 'boolean';
 }
 // Chi può scrivere: crea solo con il proprio posto come autore; modifica e toglie solo l'autore; chiunque cambia solo "picked"

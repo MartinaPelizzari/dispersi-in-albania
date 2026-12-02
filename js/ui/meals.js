@@ -47,7 +47,7 @@ export function mount(root, ctx) {
   const msg = h('p', { class: 'alert', role: 'status', hidden: true });
 
   const say = (text, kind = '') => { msg.textContent = text; msg.className = `alert${kind ? ` alert--${kind}` : ''}`; msg.hidden = !text; };
-  const opensLabel = (id) => `lo sblocco della mattina di ${DAY_NAMES[id.slice(0, 3)]} (2 voti in Rivela)`;
+  const opensLabel = (id) => `lo sblocco della mattina di ${DAY_NAMES[id.slice(0, 3)]} (2 voti in Piani)`;
 
   // ---------- Le tue proposte ----------
   const myId = () => { const k = ctx.state.slot?.shift; return k ? `${shiftDay(k)}-${shiftPart(k) === 'A' ? 'pranzo' : 'cena'}` : null; };

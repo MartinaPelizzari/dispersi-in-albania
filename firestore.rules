@@ -243,14 +243,15 @@ service cloud.firestore {
     allow read: if d == 'home' && member();
     allow write: if false; }
   // tirana/{id}: posti da vedere nella giornata a Tirana insieme, visibili a tutti i membri (niente segreti). Crea chi è l'autore (by == proprio posto),
-  // modifica e toglie solo l'autore; qualunque membro cambia da solo il campo picked ("Da vedere"). Il limite di 40 posti lo controlla il client.
-  function validPlace(x) { return x.keys().hasOnly(['name','lat','lng','dur','cost','note','by','picked','at','created'])
+  // modifica e toglie solo l'autore; qualunque membro cambia da solo il campo picked ("Da vedere"). Il campo facoltativo kind (pranzo, cena, pranzo-cena, notte) segna un locale: assente = posto da vedere. Il limite di 40 per sezione lo controlla il client.
+  function validPlace(x) { return x.keys().hasOnly(['name','lat','lng','dur','cost','note','by','picked','at','created','kind'])
     && x.keys().hasAll(['name','lat','lng','dur','by','picked','at'])
     && x.name is string && x.name.size() >= 1 && x.name.size() <= 80
     && x.lat is number && x.lat >= 41.255 && x.lat <= 41.4 && x.lng is number && x.lng >= 19.72 && x.lng <= 19.915
     && x.dur is int && x.dur >= 5 && x.dur <= 480
     && (!('cost' in x) || (x.cost is int && x.cost >= 0 && x.cost <= 500))
     && (!('note' in x) || (x.note is string && x.note.size() <= 160))
+    && (!('kind' in x) || x.kind in ['pranzo','cena','pranzo-cena','notte'])
     && x.by in SEATS() && x.picked is bool && x.at == request.time; }
   match /tirana/{id} {
     allow read: if member();

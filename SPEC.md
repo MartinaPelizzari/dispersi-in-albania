@@ -46,7 +46,7 @@ Una fascia urbana (es. raggio < 3 km) è neutra: va bene per tutti (cena in citt
 
 ## Interfaccia
 
-Lingua italiana, mobile first (si usa dal telefono). Schermate: ingresso ("Chi sei?"), sala d'attesa ed estrazione, "la mia missione" (zona, turno, vincoli, mappa della fetta), editor delle tappe con verifica zona, Pasti (proposte e voto), chat AI, riepilogo e rivelazione. La tab bar ha 5 schede: Missione, Tappe, Pasti, Chat AI, Rivela. Tono giocoso ma chiaro.
+Lingua italiana, mobile first (si usa dal telefono). Schermate: ingresso ("Chi sei?"), sala d'attesa ed estrazione, e 5 voci nella barra in basso. **Missione** è il cruscotto: "Adesso" (turno sbloccato in corso o prossimo, tappa del momento e successiva con orari stimati, costo, Google Maps), "La giornata" (mattina, pranzo, pomeriggio, cena e costo della giornata; il lunedì la giornata a Tirana) e avvisi solo quando servono (turno cambiato, scambio dei turni, pasto da proporre). **Tappe**: titolo con la fetta, turno, piani e alternative, stato di durata compatto e accordion "Regole del piano". **Pasti**: proposte e voto. **Piani** (`#/piani`; `#/rivela` rimanda qui): piani pronti, sblocco dei turni, spesa del viaggio, piani sbloccati in ordine di tempo, "Rivela tutto". **Tirana**: visite, percorso e, in una seconda sezione, "Dove mangiare e uscire" (documenti `tirana/{id}` con `kind` facoltativo: pranzo, cena, pranzo-cena, notte; fuori dal percorso, 40 voci per sezione). La chat AI non è nella barra: si apre dall'icona in intestazione, a tutto schermo, e si chiude con la X. Tono giocoso ma chiaro.
 
 ## Consegna
 

@@ -168,7 +168,7 @@ body.has-tabs { padding-bottom: calc(var(--dock-b) + var(--s-6)); }
 
 main { max-width: var(--content); margin: 0 auto; padding: var(--s-4) var(--gutter) var(--s-10); outline: none; }
 @media (min-width: 1024px) {
-  main[data-view="tirana"], main[data-view="missione"], main[data-view="tappe"], main[data-view="rivela"], main[data-view="ingresso"] { max-width: var(--wide); }
+  main[data-view="tirana"], main[data-view="missione"], main[data-view="tappe"], main[data-view="piani"], main[data-view="ingresso"] { max-width: var(--wide); }
 }
 
 h1, h2, h3 { margin: 0; color: var(--ink); text-wrap: balance; }
@@ -249,7 +249,7 @@ svg.icon { flex: none; width: 20px; height: 20px; }
 
 nav#tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
-  display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px;
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px;
   padding: var(--s-1) var(--s-2) calc(var(--s-1) + var(--safe-b));
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
@@ -280,7 +280,7 @@ nav#tabs[hidden] { display: none; }
   body.has-tabs { padding-bottom: var(--s-10); }
   nav#tabs {
     top: var(--safe-t); bottom: auto; left: 50%; right: auto; transform: translateX(-50%);
-    height: var(--appbar-h); padding: 0; grid-template-columns: repeat(6, auto); align-items: center;
+    height: var(--appbar-h); padding: 0; grid-template-columns: repeat(5, auto); align-items: center;
     background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   .tabbtn { grid-auto-flow: column; gap: var(--s-2); min-height: 40px; padding: 0 var(--s-3); font-size: var(--fs-sm); white-space: nowrap; }
@@ -1093,3 +1093,28 @@ svg.spin { animation: spin 1s linear infinite; }
 .tirana-pick span { display: grid; }
 .tirana-dot { stroke: var(--ink-3); fill: var(--surface); fill-opacity: 1; stroke-width: 2; }
 .tirana-dot.is-picked { stroke: var(--brand); fill: var(--brand); }
+
+/* ---------- Riorganizzazione: Missione cruscotto, Piani, chat a tutto schermo, Tirana locali ---------- */
+body.is-chat { --dock-b: var(--safe-b); }
+.chat-close { flex: none; }
+.maps-part .btn--block { justify-self: stretch; }
+.now-card .lead { margin: 0; overflow-wrap: anywhere; }
+.now-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); color: var(--ink-2); overflow-wrap: anywhere; }
+.status-line { font-size: var(--fs-sm); color: var(--ink-2); min-width: 0; }
+.status-line .status-main { margin: 0; overflow-wrap: anywhere; }
+.status-line .alert { margin: 0; }
+.ready-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: var(--s-2); }
+.ready-list li { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-3); min-width: 0; }
+.ready-list li.is-ready { color: var(--ink); }
+.vote-small { padding: var(--s-3) 0; border-top: 1px solid var(--line); }
+.vote-small-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
+.vote-small .hint { font-size: var(--fs-xs); }
+.section-title { margin-top: var(--s-4); }
+.eat-summary h3 { font-size: var(--fs-h3); }
+.eat-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); overflow-wrap: anywhere; }
+.chip[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+@media (max-width: 359px) { .appbar-actions .btn--icon { width: 40px; min-height: 40px; } }
+.chat-head { flex-wrap: wrap; }
+.chat-head > .stack { flex: 1 1 170px; }
+.chat-head .chat-close { order: 1; margin-left: auto; }
+.chat-head .ai-meter { order: 2; flex: 1 0 100%; }

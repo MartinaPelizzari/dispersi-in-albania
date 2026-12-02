@@ -12,12 +12,12 @@ import * as mission from './ui/mission.js';
 import * as editor from './ui/editor.js';
 import * as meals from './ui/meals.js';
 import * as chat from './ui/chat.js';
-import * as reveal from './ui/reveal.js';
+import * as plans from './ui/plans.js';
 import * as tirana from './ui/tirana.js';
 
-const views = { '/': join, '/lobby': lobby, '/missione': mission, '/tappe': editor, '/pasti': meals, '/chat': chat, '/rivela': reveal, '/tirana': tirana };
-const TABS = [['/missione', 'Missione', 'Compass'], ['/tappe', 'Tappe', 'Route'], ['/pasti', 'Pasti', 'Utensils'], ['/chat', 'Chat AI', 'Sparkles'], ['/rivela', 'Rivela', 'Eye'], ['/tirana', 'Tirana', 'Building2']];
-const VIEW_NAMES = { '/': 'ingresso', '/lobby': 'lobby', '/missione': 'missione', '/tappe': 'tappe', '/pasti': 'pasti', '/chat': 'chat', '/rivela': 'rivela', '/tirana': 'tirana' };
+const views = { '/': join, '/lobby': lobby, '/missione': mission, '/tappe': editor, '/pasti': meals, '/chat': chat, '/piani': plans, '/tirana': tirana };
+const TABS = [['/missione', 'Missione', 'Compass'], ['/tappe', 'Tappe', 'Route'], ['/pasti', 'Pasti', 'Utensils'], ['/piani', 'Piani', 'LockOpen'], ['/tirana', 'Tirana', 'Building2']];
+const VIEW_NAMES = { '/': 'ingresso', '/lobby': 'lobby', '/missione': 'missione', '/tappe': 'tappe', '/pasti': 'pasti', '/chat': 'chat', '/piani': 'piani', '/tirana': 'tirana' };
 
 const top = document.getElementById('top');
 const main = document.getElementById('main');
@@ -25,6 +25,7 @@ const tabsEl = document.getElementById('tabs');
 
 const ctx = {
   store, code: null, seat: null, state: null, now,
+  closeChat() { ctx.go(lastPath && lastPath !== '/chat' ? lastPath : '/missione'); }, // la chat non è nella barra: si chiude tornando alla pagina da cui si è aperta
   go(path) { if (location.hash !== '#' + path) location.hash = '#' + path; else route(); },
   joined(code, seat) { setSession({ code, seat }); location.hash = '#/'; start(); },
   // Contesto per l'AI (async: legge le tappe già salvate dall'utente)
@@ -55,6 +56,7 @@ const ctx = {
 
 let unsub = null;
 let current = null; // { path, view }
+let lastPath = null; // ultima rotta diversa dalla chat, per chiuderla
 let headerKey = '';
 
 function stopWatch() { unsub?.(); unsub = null; }
@@ -119,6 +121,7 @@ function route() {
   else {
     if (!ctx.state?.trip) return;
     if (!ctx.state.drawn) path = '/lobby';
+    else if (path === '/rivela') path = '/piani'; // link vecchi
     else if (path === '/' || !views[path]) path = '/missione';
     if (!views[path]) path = '/lobby';
   }
@@ -127,6 +130,7 @@ function route() {
   unmount();
   main.dataset.view = VIEW_NAMES[path];
   main.classList.remove('screen-enter'); void main.offsetWidth; main.classList.add('screen-enter');
+  if (path !== '/chat') lastPath = path;
   current = { path, view: views[path].mount(main, ctx) };
   tabs(path);
   window.scrollTo(0, 0);
@@ -135,7 +139,8 @@ function route() {
 
 function tabs(path) {
   clear(tabsEl);
-  const show = ctx.state?.drawn && path !== '/' && path !== '/lobby';
+  const show = ctx.state?.drawn && path !== '/' && path !== '/lobby' && path !== '/chat';
+  document.body.classList.toggle('is-chat', path === '/chat');
   tabsEl.hidden = !show;
   document.body.classList.toggle('has-tabs', !!show);
   if (!show) return;
@@ -144,7 +149,7 @@ function tabs(path) {
 
 function chrome() {
   const st = ctx.state;
-  const key = JSON.stringify([ctx.code, ctx.seat, st?.trip?.names]);
+  const key = JSON.stringify([ctx.code, ctx.seat, st?.trip?.names, !!st?.drawn]);
   if (key === headerKey) return;
   headerKey = key;
   clear(top);
@@ -152,6 +157,7 @@ function chrome() {
   const right = h('div', { class: 'appbar-actions' });
   if (ctx.code) {
     right.append(
+      st?.drawn ? h('a', { class: 'btn btn--ghost btn--icon', href: '#/chat', 'aria-label': 'Chat con l\'assistente' }, icon('Sparkles')) : null,
       h('button', { class: 'btn btn--ghost btn--icon', type: 'button', 'aria-label': 'Esci dal viaggio', onclick: leave }, icon('LogOut')));
   }
   bits.push(right);

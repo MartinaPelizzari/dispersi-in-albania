@@ -6,12 +6,13 @@ import { localKey } from '../keys.js';
 import { now } from '../clock.js';
 import {
   shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, planTimeline, planSummary, durationWarnings, fmtDur,
-  cellPoint, planCost, toCost, STOP_COST_MAX, bestOrder, judgePlan, startPoint, planLinks, MAPS_NOTE, mapsNoteNeeded, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, A_START, B_START, A_END, B_END,
+  cellPoint, planCost, toCost, STOP_COST_MAX, bestOrder, judgePlan, startPoint, planLinks, MAPS_NOTE, mapsNoteNeeded, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, IDEAL_MIN, IDEAL_MAX, A_START, B_START, A_END, B_END,
 } from '../logic.js';
 import { ZONES, classify, haversine } from '../zone.js';
 import { placesOf } from '../places.js';
 import * as geo from '../geo.js';
-import { h, clear, SHIFT_WHEN, levelBadge, icon, zoneTag, toast, ask } from './dom.js';
+import { h, clear, hours, levelBadge, icon, toast, ask } from './dom.js';
+import { TURN_NAMES } from './unlock.js';
 import { zoneMap } from './map.js';
 import { placeSearch, resultRow } from './place-search.js';
 import { mealWatcher, mealWinner } from './meal-watch.js';
@@ -67,7 +68,7 @@ export function mount(root, ctx) {
   root.append(view);
   const notice = h('p', { class: 'alert', role: 'status' });
   const listBox = h('div', { class: 'stack' });
-  const constraintBox = h('section', { class: 'card stack', 'aria-live': 'polite' });
+  const constraintBox = h('div', { class: 'status-line stack tight', 'aria-live': 'polite' }); // durata stimata e avvisi, una riga compatta vicino al giudizio
   const searchBox = h('div', { class: 'stack' });
   const saveState = h('span', { class: 'savebar-state' }, 'Modifiche non salvate');
   const saveBtn = h('button', { class: 'btn btn--primary btn--lg btn--block', type: 'button', onclick: () => (tab ? saveAlt() : save()) }, 'Salva il piano');
@@ -78,8 +79,8 @@ export function mount(root, ctx) {
   const readyNote = h('p', { class: 'alert alert--ok', role: 'status' }, 'Il tuo piano è pronto. Aspettiamo gli altri: quando lo saranno tutti, l\'app assegna i turni.');
   const saveBar = h('div', { class: 'savebar', 'data-dirty': 'false' }, saveState, saveBtn, readyBtn, readyNote, reopenBtn);
   const mapBox = h('div', { class: 'map map--sm', role: 'img', 'aria-label': 'Mappa delle tue tappe' });
-  const title = h('h1', { tabindex: '-1' }, 'Le tue tappe');
-  const subtitle = h('span', { class: 'eyebrow' });
+  const title = h('h1', { tabindex: '-1' }, `Fetta ${z.name}`);
+  const subtitle = h('p', { class: 'hint' }); // "Il tuo turno: sabato mattina, 09:00-13:00", solo se il turno è noto
   const verdictBox = h('p', { class: 'verdict-line', role: 'status' });
   // Bozza locale: le modifiche non salvate sopravvivono a chiusura o ricarica (anche per un aggiornamento dell'app).
   // Resta sul telefono e non tocca plans/{s}: così non cambia lo stato "pronto" né il riassunto condiviso.
@@ -300,7 +301,8 @@ export function mount(root, ctx) {
     readyBtn.disabled = !stops.length || !fits;
     readyNote.hidden = alt || !(m.ready && !m.scheduled);
     reopenBtn.hidden = alt || !(m.ready && !m.scheduled);
-    subtitle.textContent = alt ? 'Alternativa: il piano principale non cambia' : m.scheduled ? `Il tuo piano va ${SHIFT_WHEN[m.shiftKey]}` : 'Turno da decidere';
+    subtitle.textContent = alt ? 'Alternativa: il piano principale non cambia' : m.scheduled ? `Il tuo turno: ${TURN_NAMES[m.shiftKey].toLowerCase()}, ${hours(m.shift)}` : '';
+    subtitle.hidden = !subtitle.textContent;
   }
 
   // ---------- Misure e vincoli ----------
@@ -342,45 +344,42 @@ export function mount(root, ctx) {
     const seq = ++evalSeq;
     const m = mode();
     refreshVerdicts();
-    const out = [h('h2', null, 'Durata e vincoli')];
+    const out = [];
     if (!stops.length) {
       timeline = null;
       if (tab === 0) fits = true;
-      out.push(h('p', { class: 'hint' }, 'Quando hai le tappe, calcolo la durata del piano e controllo che entri in un turno.'));
+      out.push(h('p', { class: 'hint' }, 'Quando hai le tappe, calcolo la durata e controllo che il piano entri in un turno.'));
       return paint(out);
     }
     let r;
-    try { r = await measure(); } catch { out.push(h('p', null, 'Non riesco a calcolare i tempi di guida adesso.')); return paint(out); }
+    try { r = await measure(); } catch { out.push(h('p', { class: 'hint' }, 'Non riesco a calcolare i tempi di guida adesso.')); return paint(out); }
     if (seq !== evalSeq) return;
     const hadTimeline = !!timeline;
     timeline = r.tl;
     const warnings = [];
-    const soste = stops.reduce((a, s) => a + s.dur, 0);
     const cost = planCost(stops);
-    out.push(h('p', { class: 'plan-cost' }, `Costo stimato: ${cost} € a persona`));
     const cap = CONFIG.budgetMaxEur;
     if (tab === 0 && typeof cap === 'number' && cost > cap / 4) warnings.push(`Da solo questo piano costa ${cost} € a persona, più di un quarto del tetto (${cap} € per i 4 piani insieme).`);
-    out.push(h('p', null, `Durata stimata: ${fmtDur(r.summary.durMin)} (soste ${fmtDur(soste)}, guida tra le tappe ${fmtDur(r.between.reduce((a, b) => a + b, 0))})${r.approx ? ', tempi di guida stimati' : ''}.`));
+    const bits = [`Durata stimata ${fmtDur(r.summary.durMin)}${r.approx ? ' (guida stimata)' : ''}`];
     if (!m.scheduled) {
-      const dw = durationWarnings(r.summary.durMin, r.appr.min);
-      warnings.push(...dw);
+      warnings.push(...durationWarnings(r.summary.durMin, r.appr.min));
       if (tab === 0) fits = fitsAny(r);
-      out.push(h('p', { class: 'hint' }, `Da casa alla prima tappa: circa ${Math.round(r.appr.min)} minuti; in tutto, viaggi compresi, ${fmtDur(r.appr.min + r.summary.durMin)}. Ideale: 3-3,5 ore, massimo 4. Di pomeriggio la luce c'è solo fino alle ${fmtHM(SUNSET)}.`));
+      bits.push(`con la guida da casa ${fmtDur(r.appr.min + r.summary.durMin)}`);
     } else {
       if (tab === 0) fits = true;
       const end = r.tl.end;
-      out.push(h('p', null, `Fine stimata: ${fmtHM(Math.round(end))}. Rientro a casa dall'ultima tappa: circa ${Math.round(r.back.min)} minuti.`));
+      bits.push(`fine verso le ${fmtHM(Math.round(end))}`, `rientro a casa circa ${Math.round(r.back.min)} min`);
       warnings.push(...checkConstraints({ kind: m.part, endMin: end, driveMin: r.back.min }).warnings);
       stops.forEach((s, i) => {
         const t = r.tl.items[i];
-        if (s.tag === 'luce' && t.depart > SUNSET) warnings.push(`"${s.name}" richiede la luce del giorno ma ne riparti verso le ${fmtHM(Math.round(t.depart))}: il sole tramonta verso le 16:00.`);
+        if (s.tag === 'luce' && t.depart > SUNSET) warnings.push(`"${s.name}" richiede la luce del giorno ma ne riparti verso le ${fmtHM(Math.round(t.depart))}: il sole tramonta verso le ${fmtHM(SUNSET)}.`);
         if (s.tag === 'sera' && t.arrive < EVENING_FROM) warnings.push(`"${s.name}" è meglio di sera ma ci arrivi verso le ${fmtHM(Math.round(t.arrive))}.`);
       });
     }
-    out.push(warnings.length
-      ? h('div', { class: 'alert alert--warn' }, h('ul', null, warnings.map((w) => h('li', null, w))))
-      : h('p', { class: 'alert alert--ok' }, 'Tutto in regola.'));
-    out.push(h('p', { class: 'hint' }, tab > 0 || fits ? 'Gli avvisi non bloccano il salvataggio.' : 'Il piano si può salvare, ma finché non entra in un turno non si può segnare pronto.'));
+    if (cost > 0) bits.push(`costo ${cost} € a persona`);
+    out.push(h('p', { class: 'status-main' }, `${bits.join(' · ')}.`));
+    if (warnings.length) out.push(h('div', { class: 'alert alert--warn' }, h('ul', null, warnings.map((w) => h('li', null, w)))));
+    if (tab === 0 && !fits) out.push(h('p', { class: 'hint' }, 'Il piano si può salvare, ma finché non entra in un turno non si può segnare pronto.'));
     paint(out);
     renderBar();
     if (!!r.tl !== hadTimeline || r.tl) renderList(); // aggiorna gli orari accanto alle tappe
@@ -673,16 +672,32 @@ export function mount(root, ctx) {
     return true;
   }
 
+  // Regole del piano: elenco unico, ricavato dalle costanti dell'app
+  function rulesBox() {
+    const hrs = (min) => String(min / 60).replace('.', ',');
+    const rules = [
+      `Durata ideale: ${hrs(IDEAL_MIN)}-${hrs(IDEAL_MAX)} ore in tutto, viaggi compresi (guida alla prima tappa, tra le tappe e soste). Massimo ${hrs(Math.max(LIMIT_A, LIMIT_B))} ore: oltre, il piano non entra in nessun turno e non si può segnare pronto.`,
+      `Di mattina (turno A) si parte da casa alle ${fmtHM(A_START)} in macchina e si finisce entro le ${fmtHM(A_END)}, vicino a un posto adatto al pranzo e a non più di ${CONFIG.handoffMaxMin} minuti di guida da casa.`,
+      `Il pomeriggio (turno B) si parte dal posto del pranzo alle ${fmtHM(B_START)} e si finisce entro le ${fmtHM(B_END)}. Pranzo e cena non vanno nel piano: si decidono insieme nella scheda Pasti.`,
+      `Le tappe "${TAG_LABELS.luce}" vanno finite entro il tramonto (${fmtHM(SUNSET)}); quelle "${TAG_LABELS.sera}" vanno dopo le ${fmtHM(EVENING_FROM)}. L'app mette il piano nel turno che le rispetta meglio.`,
+      `Le tappe stanno nella tua fetta (settore di 90° attorno a Tirana, fino a ${CONFIG.radiusKm} km). La fascia urbana entro ${CONFIG.urbanKm} km dal centro va bene per tutti.${zone === 'O' ? ' La fetta Ovest è corta: la costa è a circa 35 km da Tirana.' : ''}`,
+      `Oltre al piano principale puoi tenere fino a ${ALTS_MAX} alternative (pioggia, chiusure, traffico, stanchezza): il principale è l'unico che conta per "pronto" e per i turni.`,
+      'Il piano si blocca quando lo segni pronto (finché i turni non sono assegnati puoi riaprirlo) e quando il tuo turno è finito. Le alternative si bloccano solo a turno finito. Salvando, l\'app comunica a chi ha il pomeriggio solo dove finisce la tua mattina, in modo approssimato.',
+    ];
+    return h('details', { class: 'disclosure rules-box' }, h('summary', null, 'Regole del piano'), h('ul', { class: 'rules' }, rules.map((x) => h('li', null, x))));
+  }
+
   // ---------- Avvio ----------
   view.append(
     h('div', { class: 'stack' },
       h('header', { class: 'page-head' },
-        h('div', { class: 'row' }, zoneTag(zone), subtitle),
         title,
+        subtitle,
         verdictBox,
-        h('p', { class: 'secret-note' }, 'Solo tu vedi queste tappe, fino alla rivelazione.')),
-      tabsBox, altBox, listBox, searchBox),
-    h('div', { class: 'split-aside' }, h('div', { class: 'map-card', 'data-zone': zone }, mapBox), linkBox, constraintBox, notice, saveBar));
+        constraintBox,
+        h('p', { class: 'secret-note' }, 'Solo tu vedi queste tappe, fino a quando il tuo turno non viene sbloccato.')),
+      tabsBox, altBox, listBox, searchBox, rulesBox()),
+    h('div', { class: 'split-aside' }, h('div', { class: 'map-card', 'data-zone': zone }, mapBox), linkBox, notice, saveBar));
   // Il pranzo vincitore (se visibile) è il punto di partenza del turno B
   function syncLunch() {
     const m = mode();
@@ -704,7 +719,7 @@ export function mount(root, ctx) {
   renderBar();
   renderVerdict();
   drawMap();
-  paint([h('h2', null, 'Durata e vincoli'), h('p', { class: 'hint' }, 'Carico il tuo piano...')]);
+  paint([h('p', { class: 'hint' }, 'Carico il tuo piano...')]);
   listBox.prepend(h('span', { class: 'skeleton skeleton--card' }));
 
   Promise.all([ctx.store.getPlan(ctx.code, ctx.seat, ctx.seat), ctx.store.loadAlts(ctx.code, ctx.seat).catch(() => { altsOk = false; return []; })]).then(([r, saved]) => {
