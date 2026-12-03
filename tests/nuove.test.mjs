@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../js/config.js';
 import {
-  mapsLink, mapyLink, planLinks, planGoogleLinks, tiranaRoute, tiranaLinks, tiranaGoogleLinks, MAPY_MAX_WAYPOINTS, estWalk, estDrive, inTirana, validPlace, canCreatePlace, canEditPlace, canPickPlace, canDeletePlace, tiranaLabel,
+  mapsLink, mapyLink, planLinks, planGoogleLinks, tiranaRoute, tiranaLinks, tiranaGoogleLinks, MAPY_MAX_WAYPOINTS, mapyCoords, estWalk, estDrive, inTirana, validPlace, canCreatePlace, canEditPlace, canPickPlace, canDeletePlace, tiranaLabel,
   scheduleBreakdown, scheduleCost, bestOrder, startPoint, A_START, cellPoint, checkConstraints, TIRANA_MAX,
   UNLOCK_NEEDED, unlockList, shiftUnlocked, isRevealed, nextUnlockStep, canVoteUnlock, withUnlock, anyUnlocked, canReadSlot, canReadMeal, canVoteSwap, canApplySwap, swapProposal, scheduleShifts,
   validAlts, swapWithMain, SEATS,
@@ -256,11 +256,14 @@ test('riassunto e piano nel formato attuale restano validi (nessun campo nuovo o
   assert.equal(SEATS.length, 4);
 });
 
-test('mapyLink: lon,lat, tappe separate da ;, mezzo, posizione attuale senza start', () => {
-  const [l] = mapyLink({ origin: { lat: 41.3, lng: 19.8 }, stops: [{ lat: 41.4, lng: 19.9 }, { lat: 41.5, lng: 19.95 }], destination: { lat: 41.6, lng: 20 } });
-  assert.equal(l.url, 'https://mapy.com/fnc/v1/route?start=19.800000,41.300000&end=20.000000,41.600000&waypoints=19.900000,41.400000%3B19.950000,41.500000&routeType=car_fast&navigate=true');
-  const [w] = mapyLink({ stops: [], destination: { lat: 41.33, lng: 19.82 }, mode: 'walking' });
-  assert.equal(w.url, 'https://mapy.com/fnc/v1/route?end=19.820000,41.330000&routeType=foot_fast&navigate=true');
+test('mapyLink: formato dei percorsi condivisi, coordinate codificate come il sito, auto e a piedi', () => {
+  // Valori attesi presi dai reindirizzamenti di mapy.com/fnc/v1/route
+  assert.equal(mapyCoords([{ lng: 19.828, lat: 41.332 }, { lng: 19.8, lat: 41.4 }, { lng: 19.75, lat: 41.45 }, { lng: 19.7, lat: 41.5 }]), '99UdxwiGaVbuowia6w99I8Iwip-099B6hwj2jE');
+  assert.equal(mapyCoords([{ lng: 14.4606, lat: 50.0878 }, { lng: 14.3681, lat: 50.0292 }]), '9hGZKxXxVR9gtg1xXfDt');
+  const [l] = mapyLink({ origin: { lat: 41.332, lng: 19.828 }, stops: [{ lat: 41.4, lng: 19.8 }, { lat: 41.45, lng: 19.75 }], destination: { lat: 41.5, lng: 19.7 } });
+  assert.equal(l.url, 'https://mapy.com/zakladni?planovani-trasy&rs=coor&ri=&rs=coor&ri=&rs=coor&ri=&rs=coor&ri=&rc=99UdxwiGaVbuowia6w99I8Iwip-099B6hwj2jE&mrp=%7B%22c%22%3A111%7D&navigate=1');
+  const [w] = mapyLink({ stops: [], destination: { lat: 41.5, lng: 19.7 }, mode: 'walking' });
+  assert.equal(w.url, 'https://mapy.com/zakladni?planovani-trasy&rs=&ri=&rs=coor&ri=&rc=99B6hwj2jE&mrp=%7B%22c%22%3A131%7D&navigate=1');
   assert.deepEqual(mapyLink({ destination: null }), []);
 });
 
@@ -268,11 +271,11 @@ test('mapyLink: oltre 15 tappe intermedie il link si divide; planLinks e tiranaL
   const many = Array.from({ length: 20 }, (_, i) => ({ lat: 41 + i / 100, lng: 19.5 + i / 100 }));
   const parts = mapyLink({ origin: null, stops: many.slice(0, -1), destination: many.at(-1) });
   assert.equal(parts.length, 2);
-  assert.equal(parts[0].url.split('waypoints=')[1].split('&')[0].split('%3B').length, MAPY_MAX_WAYPOINTS);
-  assert.ok(parts[1].url.includes(`start=${many[15].lng.toFixed(6)},${many[15].lat.toFixed(6)}`));
+  assert.equal(parts[0].url.split('rs=coor').length - 1, MAPY_MAX_WAYPOINTS + 1);
+  assert.ok(parts[1].url.includes(`&rc=${mapyCoords([many[15]]).slice(0, 10)}`));
   const s = [{ lat: 41.4, lng: 19.8 }, { lat: 41.41, lng: 19.81 }];
-  assert.match(planLinks(s, { part: 'A' })[0].url, /^https:\/\/mapy\.com\/fnc\/v1\/route\?start=/);
-  assert.ok(!planLinks(s, { part: 'B' })[0].url.includes('start='));
+  assert.match(planLinks(s, { part: 'A' })[0].url, /^https:\/\/mapy\.com\/zakladni\?planovani-trasy&rs=coor/);
+  assert.match(planLinks(s, { part: 'B' })[0].url, /planovani-trasy&rs=&ri=&rs=coor/);
   const r = tiranaRoute({ places: [{ id: 'a', name: 'A', lat: 41.33, lng: 19.82, dur: 30 }], mode: 'walk' });
-  assert.match(tiranaLinks(r)[0].url, /routeType=foot_fast/);
+  assert.match(tiranaLinks(r)[0].url, /%3A131%7D/);
 });

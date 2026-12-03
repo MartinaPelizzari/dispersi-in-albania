@@ -605,19 +605,42 @@ export function mapsLink({ origin = null, stops = [], destination, mode = 'drivi
 }
 
 // ---------- Link a Mapy.com (navigazione principale: in Albania funziona meglio di Google Maps) ----------
-// Formato documentato: https://mapy.com/fnc/v1/route?start=LON,LAT&end=LON,LAT&waypoints=LON,LAT;LON,LAT&routeType=car_fast
-// Coordinate in ordine lon,lat; al massimo 15 tappe intermedie; senza start l'app parte dalla posizione attuale.
-const MAPY_URL = 'https://mapy.com/fnc/v1/route?';
+// L'app sul telefono non legge il link documentato /fnc/v1/route (si apre senza tappe): usiamo il formato completo
+// in cui il sito lo trasforma, lo stesso dei percorsi condivisi, che l'app riconosce:
+// https://mapy.com/zakladni?planovani-trasy&rs=coor&ri=&...&rc=<coordinate codificate>&mrp={"c":111}&navigate=1
+// Una coppia rs/ri per punto ("rs=" vuoto = partenza dalla posizione attuale), mrp c 111 = auto veloce, 131 = a piedi.
+// La codifica di rc è quella di Mapy.com (SMap.Coords.coordsToString), verificata sui reindirizzamenti del sito.
 export const MAPY_MAX_WAYPOINTS = 15;
-const lonlat = (p) => `${Number(p.lng).toFixed(6)},${Number(p.lat).toFixed(6)}`;
+const RC_ALPHABET = '0ABCD2EFGH4IJKLMN6OPQRST8UVWXYZ-1abcd3efgh5ijklmn7opqrst9uvwxyz.';
+function rcNumber(delta, orig) {
+  const a = RC_ALPHABET;
+  if (delta >= -1024 && delta < 1024) return a[(delta + 1024) >> 6] + a[(delta + 1024) & 63];
+  if (delta >= -32768 && delta < 32768) { const v = 0x20000 | (delta + 32768); return a[(v >> 12) & 63] + a[(v >> 6) & 63] + a[v & 63]; }
+  const v = 0x30000000 | (orig & 0xFFFFFFF);
+  return a[(v >> 24) & 63] + a[(v >> 18) & 63] + a[(v >> 12) & 63] + a[(v >> 6) & 63] + a[v & 63];
+}
+export function mapyCoords(points) {
+  let ox = 0; let oy = 0; let s = '';
+  for (const p of points) {
+    const x = Math.round((Number(p.lng) + 180) * (1 << 28) / 360);
+    const y = Math.round((Number(p.lat) + 90) * (1 << 28) / 180);
+    s += rcNumber(x - ox, x) + rcNumber(y - oy, y);
+    ox = x; oy = y;
+  }
+  return s;
+}
 export function mapyLink({ origin = null, stops = [], destination, mode = 'driving' }) {
   if (!destination) return [];
-  const routeType = mode === 'walking' ? 'foot_fast' : 'car_fast';
+  const c = mode === 'walking' ? 131 : 111;
   const chunks = routeChunks({ origin, stops, destination, max: MAPY_MAX_WAYPOINTS });
-  return chunks.map((c, i) => ({
-    part: i + 1, parts: chunks.length, from: c.from, to: c.to,
-    url: `${MAPY_URL}${c.origin ? `start=${lonlat(c.origin)}&` : ''}end=${lonlat(c.dest)}${c.way.length ? `&waypoints=${c.way.map(lonlat).join('%3B')}` : ''}&routeType=${routeType}&navigate=true`,
-  }));
+  return chunks.map((k, i) => {
+    const pts = [...(k.origin ? [k.origin] : []), ...k.way, k.dest];
+    const rs = `${k.origin ? '' : '&rs=&ri='}${'&rs=coor&ri='.repeat(pts.length)}`;
+    return {
+      part: i + 1, parts: chunks.length, from: k.from, to: k.to,
+      url: `https://mapy.com/zakladni?planovani-trasy${rs}&rc=${mapyCoords(pts)}&mrp=%7B%22c%22%3A${c}%7D&navigate=1`,
+    };
+  });
 }
 // Link di un piano a tappe in ordine: turno A origine casa, altrimenti origine omessa; destinazione l'ultima tappa.
 // Ogni parte ha url (Mapy.com) e google (Google Maps, link secondario, stessa parte se le divisioni coincidono).
