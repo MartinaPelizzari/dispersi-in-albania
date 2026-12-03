@@ -578,29 +578,55 @@ const coord = (p) => `${Number(p.lat).toFixed(6)},${Number(p.lng).toFixed(6)}`;
 // origin (facoltativa: senza, Google usa la posizione attuale), stops = tappe intermedie, destination, mode 'driving' | 'walking'.
 // Oltre 9 tappe intermedie divide in più link: la parte dopo parte dall'ultima tappa della precedente.
 // -> [{ part, parts, url, from, to }] con from/to = numero di tappe (intermedie e destinazione) coperte, da 1
-export function mapsLink({ origin = null, stops = [], destination, mode = 'driving' }) {
-  if (!destination) return [];
-  const travelmode = mode === 'walking' ? 'walking' : 'driving';
+// Divide il percorso in parti con al massimo max tappe intermedie: ogni parte riparte dall'ultima tappa della precedente.
+function routeChunks({ origin, stops, destination, max }) {
   const rest = [...stops, destination];
   const chunks = [];
   let from = origin;
   let n = 0;
   while (rest.length) {
-    const take = rest.length > MAPS_MAX_WAYPOINTS + 1 ? MAPS_MAX_WAYPOINTS + 1 : rest.length;
+    const take = rest.length > max + 1 ? max + 1 : rest.length;
     const group = rest.splice(0, take);
     const dest = group.pop();
     chunks.push({ origin: from, way: group, dest, from: n + 1, to: n + group.length + 1 });
     n += group.length + 1;
     from = dest;
   }
+  return chunks;
+}
+export function mapsLink({ origin = null, stops = [], destination, mode = 'driving' }) {
+  if (!destination) return [];
+  const travelmode = mode === 'walking' ? 'walking' : 'driving';
+  const chunks = routeChunks({ origin, stops, destination, max: MAPS_MAX_WAYPOINTS });
   return chunks.map((c, i) => ({
     part: i + 1, parts: chunks.length, from: c.from, to: c.to,
     url: `${MAPS_URL}${c.origin ? `&origin=${coord(c.origin)}` : ''}&destination=${coord(c.dest)}${c.way.length ? `&waypoints=${c.way.map(coord).join('%7C')}` : ''}&travelmode=${travelmode}`,
   }));
 }
-// Link di un piano a tappe in ordine: turno A origine casa, altrimenti origine omessa; destinazione l'ultima tappa
+
+// ---------- Link a Mapy.com (navigazione principale: in Albania funziona meglio di Google Maps) ----------
+// Formato documentato: https://mapy.com/fnc/v1/route?start=LON,LAT&end=LON,LAT&waypoints=LON,LAT;LON,LAT&routeType=car_fast
+// Coordinate in ordine lon,lat; al massimo 15 tappe intermedie; senza start l'app parte dalla posizione attuale.
+const MAPY_URL = 'https://mapy.com/fnc/v1/route?';
+export const MAPY_MAX_WAYPOINTS = 15;
+const lonlat = (p) => `${Number(p.lng).toFixed(6)},${Number(p.lat).toFixed(6)}`;
+export function mapyLink({ origin = null, stops = [], destination, mode = 'driving' }) {
+  if (!destination) return [];
+  const routeType = mode === 'walking' ? 'foot_fast' : 'car_fast';
+  const chunks = routeChunks({ origin, stops, destination, max: MAPY_MAX_WAYPOINTS });
+  return chunks.map((c, i) => ({
+    part: i + 1, parts: chunks.length, from: c.from, to: c.to,
+    url: `${MAPY_URL}${c.origin ? `start=${lonlat(c.origin)}&` : ''}end=${lonlat(c.dest)}${c.way.length ? `&waypoints=${c.way.map(lonlat).join('%3B')}` : ''}&routeType=${routeType}&navigate=true`,
+  }));
+}
+// Link di un piano a tappe in ordine: turno A origine casa, altrimenti origine omessa; destinazione l'ultima tappa.
+// Ogni parte ha url (Mapy.com) e google (Google Maps, link secondario, stessa parte se le divisioni coincidono).
+const planArgs = (stops, part, home, mode) => ({ origin: part === 'A' ? home : null, stops: stops.slice(0, -1), destination: stops.at(-1), mode });
 export const planLinks = (stops, { part = null, home = CONFIG.home, mode = 'driving' } = {}) => (stops?.length
-  ? mapsLink({ origin: part === 'A' ? home : null, stops: stops.slice(0, -1), destination: stops.at(-1), mode })
+  ? mapyLink(planArgs(stops, part, home, mode))
+  : []);
+export const planGoogleLinks = (stops, { part = null, home = CONFIG.home, mode = 'driving' } = {}) => (stops?.length
+  ? mapsLink(planArgs(stops, part, home, mode))
   : []);
 
 // ---------- Giornata a Tirana insieme ----------
@@ -665,6 +691,6 @@ export function tiranaRoute({ places, mode = 'walk', startMin = TIRANA_START_MIN
   return { order: r.order, items, moveMin: r.driveMin, backAt, totalMin: backAt - startMin, costTotal, mode };
 }
 // Link del percorso: parte e arriva a casa, le tappe in mezzo (a piedi o in macchina)
-export const tiranaLinks = (route, { home = CONFIG.home } = {}) => (route.items.length
-  ? mapsLink({ origin: home, stops: route.items.map((x) => x.place), destination: home, mode: route.mode === 'drive' ? 'driving' : 'walking' })
-  : []);
+const tiranaArgs = (route, home) => ({ origin: home, stops: route.items.map((x) => x.place), destination: home, mode: route.mode === 'drive' ? 'driving' : 'walking' });
+export const tiranaLinks = (route, { home = CONFIG.home } = {}) => (route.items.length ? mapyLink(tiranaArgs(route, home)) : []);
+export const tiranaGoogleLinks = (route, { home = CONFIG.home } = {}) => (route.items.length ? mapsLink(tiranaArgs(route, home)) : []);

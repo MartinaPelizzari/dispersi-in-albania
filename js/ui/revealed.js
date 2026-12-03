@@ -1,12 +1,13 @@
 // Piani sbloccati: legge fetta, turno e piano degli altri solo quando le regole li aprono (turno con 2 voti, oppure "rivela tutto" con 4).
-// Prima il client non ha nessun dato: la lettura è negata. Usato da Missione e Piani. Qui anche gli orari stimati e il link a Google Maps.
+// Prima il client non ha nessun dato: la lettura è negata. Usato da Missione e Piani. Qui anche gli orari stimati e il link di navigazione (Mapy.com, con Google Maps come riserva).
 import { CONFIG } from '../config.js';
 import { now } from '../clock.js';
 import * as geo from '../geo.js';
-import { SEATS, SHIFT_KEYS, shiftDay, shiftPart, planLinks, planTimeline, cellPoint, A_START, B_START, MAPS_NOTE, mapsNoteNeeded } from '../logic.js';
+import { SEATS, SHIFT_KEYS, shiftDay, shiftPart, planLinks, planGoogleLinks, planTimeline, cellPoint, A_START, B_START } from '../logic.js';
 import { ZONES } from '../zone.js';
 import { h, icon } from './dom.js';
 import { TURN_NAMES } from './unlock.js';
+import { navLinks } from './nav-links.js';
 
 export function revealWatcher(ctx, onChange) {
   const info = {}; // seat -> { assign, slot, plan: { plan } | { secret: true }, alts, at } | { secret: true, at }
@@ -93,14 +94,11 @@ export function timesOf(ctx, e, onChange) {
   return null;
 }
 
-// "Apri in Google Maps" per un piano: titolo tipo "Sabato mattina, Fetta Nord". big = pulsante grande (Missione)
+// "Apri in Mapy.com" per un piano (Google Maps come link secondario): titolo tipo "Sabato mattina, Fetta Nord". big = pulsante grande (Missione)
 export function mapsBlock({ zone, shiftKey, part, stops }, { big = false } = {}) {
   const links = planLinks(stops, { part });
   if (!links.length) return null;
   const title = `${TURN_NAMES[shiftKey]}, Fetta ${ZONES[zone].name}`;
-  return h('div', { class: 'maps-box stack tight' }, links.map((l) => h('div', { class: 'maps-part' },
-    h('a', { class: big ? 'btn btn--primary btn--lg btn--block' : 'btn btn--secondary btn--sm', href: l.url, target: '_blank', rel: 'noopener', 'aria-label': `Apri in Google Maps: ${title}${l.parts > 1 ? `, parte ${l.part}` : ''}` },
-      icon('ExternalLink', { size: big ? 20 : 16 }), `Apri in Google Maps${l.parts > 1 ? `, parte ${l.part}` : ''}`),
-    l.parts > 1 ? h('span', { class: 'hint' }, `Parte ${l.part}: ${stops.slice(l.from - 1, l.to).map((y) => y.name).join(' → ')}`) : null,
-    mapsNoteNeeded(l) ? h('span', { class: 'hint' }, `${MAPS_NOTE}.`) : null)));
+  return navLinks({ mapy: links, google: planGoogleLinks(stops, { part }), title, big,
+    names: links.length > 1 ? (l) => stops.slice(l.from - 1, l.to).map((y) => y.name) : null });
 }

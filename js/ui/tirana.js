@@ -2,13 +2,14 @@
 // chiunque spunta "Da vedere". "Crea il percorso" ordina i posti scelti, con partenza e ritorno a casa, a piedi o in macchina.
 import { CONFIG } from '../config.js';
 import {
-  SEATS, DURATIONS, TIRANA_MAX, TIRANA_START_MIN, STOP_COST_MAX, inTirana, toCost, parseHM, fmtHM, fmtDur, tiranaRoute, tiranaLinks, tiranaLabel, MAPS_NOTE, mapsNoteNeeded,
-  EAT_KINDS, EAT_LABELS, isEatPlace, mapsLink,
+  SEATS, DURATIONS, TIRANA_MAX, TIRANA_START_MIN, STOP_COST_MAX, inTirana, toCost, parseHM, fmtHM, fmtDur, tiranaRoute, tiranaLinks, tiranaGoogleLinks, tiranaLabel,
+  EAT_KINDS, EAT_LABELS, isEatPlace, mapsLink, mapyLink,
 } from '../logic.js';
 import { h, clear, icon, toast } from './dom.js';
 import { localKey } from '../keys.js';
 import { placeSearch } from './place-search.js';
 import { tiranaMap } from './map.js';
+import { navLinks } from './nav-links.js';
 
 // append() di un nodo scrive "null" e le liste come testo: si appiattisce e si tolgono i vuoti
 const put = (box, ...kids) => box.append(...kids.flat(Infinity).filter(Boolean));
@@ -160,7 +161,8 @@ export function mount(root, ctx) {
     put(eatBox, h('ul', { class: 'tirana-list' }, list.map((p) => {
       const own = mine(p);
       const upd = (patch) => run(() => ctx.store.updatePlace(ctx.code, p.id, Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === 0 || v === '' ? undefined : v])), ctx.seat));
-      const url = mapsLink({ destination: p })[0]?.url;
+      const url = mapyLink({ destination: p })[0]?.url;
+      const gurl = mapsLink({ destination: p })[0]?.url;
       return h('li', { class: `tirana-item${p.picked ? ' is-picked' : ''}` },
         h('label', { class: 'switch tirana-pick' },
           h('input', { type: 'checkbox', checked: !!p.picked, onchange: (e) => run(() => ctx.store.pickPlace(ctx.code, p.id, e.target.checked, ctx.seat)) }),
@@ -174,7 +176,9 @@ export function mount(root, ctx) {
         h('label', { for: `en${p.id}`, class: 'sr' }, `Nota su ${p.name}`),
         h('input', { id: `en${p.id}`, class: 'input--quiet', type: 'text', maxlength: 160, disabled: !own, value: p.note || '', placeholder: own ? 'Nota' : '', onchange: (e) => upd({ note: e.target.value.trim() }) }),
         h('div', { class: 'row between' },
-          url ? h('a', { class: 'btn btn--secondary btn--sm', href: url, target: '_blank', rel: 'noopener', 'aria-label': `Apri in Google Maps: ${p.name}` }, icon('ExternalLink', { size: 16 }), 'Apri in Google Maps') : h('span'),
+          url ? h('span', { class: 'row' },
+            h('a', { class: 'btn btn--secondary btn--sm', href: url, target: '_blank', rel: 'noopener', 'aria-label': `Apri in Mapy.com: ${p.name}` }, icon('Navigation', { size: 16 }), 'Mapy.com'),
+            h('a', { class: 'hint', href: gurl, target: '_blank', rel: 'noopener', 'aria-label': `Apri in Google Maps: ${p.name}` }, 'Google Maps')) : h('span'),
           own ? h('button', { class: 'btn btn--ghost btn--icon is-danger', type: 'button', 'aria-label': `Togli ${p.name}`, onclick: () => run(() => ctx.store.deletePlace(ctx.code, p.id, ctx.seat), 'Locale tolto') }, icon('Trash2')) : null));
     })));
   }
@@ -216,10 +220,7 @@ export function mount(root, ctx) {
           h('p', { class: 'tl-clock' }, `Arrivo ${fmtHM(Math.round(x.arrive))} · parti ${fmtHM(Math.round(x.depart))}${x.place.cost > 0 ? ` · ${x.place.cost} € a persona` : ''}`))))),
       h('p', null, `Rientro a casa verso le ${fmtHM(Math.round(r.backAt))}. Durata totale: ${fmtDur(r.totalMin)} (spostamenti ${fmtDur(r.moveMin)}, ${opts.mode === 'drive' ? 'in macchina' : 'a piedi'}, stima).`),
       h('p', { class: 'plan-cost' }, `Costo totale: ${r.costTotal} € a persona`),
-      links.map((l) => h('div', { class: 'maps-part' },
-        h('a', { class: 'btn btn--secondary btn--sm', href: l.url, target: '_blank', rel: 'noopener' }, icon('ExternalLink', { size: 16 }), l.parts > 1 ? `Apri in Google Maps, parte ${l.part}` : 'Apri in Google Maps'),
-        h('span', { class: 'hint' }, `${l.parts > 1 ? `Parte ${l.part}: ` : ''}${[...r.items.slice(l.from - 1, l.to).map((x) => x.place.name), ...(l.part === l.parts ? [CONFIG.home.label] : [])].join(' → ')}`),
-        mapsNoteNeeded(l) ? h('span', { class: 'hint' }, `${MAPS_NOTE}.`) : null)),
+      navLinks({ mapy: links, google: tiranaGoogleLinks(r), names: (l) => [...r.items.slice(l.from - 1, l.to).map((x) => x.place.name), ...(l.part === l.parts ? [CONFIG.home.label] : [])] }),
       eatSummary());
   }
 

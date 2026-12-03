@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../js/config.js';
 import {
-  mapsLink, planLinks, tiranaRoute, tiranaLinks, estWalk, estDrive, inTirana, validPlace, canCreatePlace, canEditPlace, canPickPlace, canDeletePlace, tiranaLabel,
+  mapsLink, mapyLink, planLinks, planGoogleLinks, tiranaRoute, tiranaLinks, tiranaGoogleLinks, MAPY_MAX_WAYPOINTS, estWalk, estDrive, inTirana, validPlace, canCreatePlace, canEditPlace, canPickPlace, canDeletePlace, tiranaLabel,
   scheduleBreakdown, scheduleCost, bestOrder, startPoint, A_START, cellPoint, checkConstraints, TIRANA_MAX,
   UNLOCK_NEEDED, unlockList, shiftUnlocked, isRevealed, nextUnlockStep, canVoteUnlock, withUnlock, anyUnlocked, canReadSlot, canReadMeal, canVoteSwap, canApplySwap, swapProposal, scheduleShifts,
   validAlts, swapWithMain, SEATS,
@@ -92,10 +92,10 @@ test('mapsLink: fino a 9 tappe intermedie un solo link, oltre si divide e la par
 
 test('planLinks: turno A parte da casa, B e turno non noto senza origine; destinazione l\'ultima tappa', () => {
   const s = pts(3);
-  const a = planLinks(s, { part: 'A' })[0].url;
+  const a = planGoogleLinks(s, { part: 'A' })[0].url;
   assert.match(a, /origin=41\.332000,19\.828000&destination=41\.402000,19\.802000&waypoints=41\.400000,19\.800000%7C41\.401000,19\.801000/);
-  for (const part of ['B', null]) assert.ok(!planLinks(s, { part })[0].url.includes('origin='));
-  assert.deepEqual(planLinks([], { part: 'A' }), []);
+  for (const part of ['B', null]) assert.ok(!planGoogleLinks(s, { part })[0].url.includes('origin='));
+  assert.deepEqual(planGoogleLinks([], { part: 'A' }), []);
 });
 
 // ---------- Giornata a Tirana ----------
@@ -126,18 +126,18 @@ test('Tirana: stima a piedi (4,5 km/h, fattore 1,3) e in macchina, costo totale,
   assert.equal(w.costTotal, 15);
   assert.equal(w.items[0].arrive - 600 > 0, true);
   assert.ok(w.moveMin > d.moveMin); // a piedi si impiega di più
-  const [l] = tiranaLinks(w);
+  const [l] = tiranaGoogleLinks(w);
   assert.match(l.url, /origin=41\.332000,19\.828000&destination=41\.332000,19\.828000&waypoints=.*&travelmode=walking$/);
-  assert.match(tiranaLinks(d)[0].url, /travelmode=driving$/);
+  assert.match(tiranaGoogleLinks(d)[0].url, /travelmode=driving$/);
   assert.deepEqual(tiranaRoute({ places: [], mode: 'walk' }).items, []);
-  assert.deepEqual(tiranaLinks(tiranaRoute({ places: [] })), []);
+  assert.deepEqual(tiranaGoogleLinks(tiranaRoute({ places: [] })), []);
 });
 
 test('Tirana: più di 9 posti dividono il link, fino a 40 posti il calcolo regge', () => {
   const many = Array.from({ length: TIRANA_MAX }, (_, i) => P(41.33 + (i % 8) * 0.004, 19.82 + Math.floor(i / 8) * 0.004, { name: `p${i}` }));
   const r = tiranaRoute({ places: many });
   assert.equal(new Set(r.order).size, TIRANA_MAX);
-  assert.ok(tiranaLinks(r).length > 1);
+  assert.ok(tiranaGoogleLinks(r).length > 1);
 });
 
 test('Tirana: raggio di 8 km dal centro e validità dei dati', () => {
@@ -254,4 +254,25 @@ test('riassunto e piano nel formato attuale restano validi (nessun campo nuovo o
   assert.ok(stops.every(validStop));
   assert.deepEqual(Object.keys(planSummary(stops, [10])).sort(), ['costEur', 'durMin', 'endCell', 'eveningMin', 'lightMin', 'startCell']);
   assert.equal(SEATS.length, 4);
+});
+
+test('mapyLink: lon,lat, tappe separate da ;, mezzo, posizione attuale senza start', () => {
+  const [l] = mapyLink({ origin: { lat: 41.3, lng: 19.8 }, stops: [{ lat: 41.4, lng: 19.9 }, { lat: 41.5, lng: 19.95 }], destination: { lat: 41.6, lng: 20 } });
+  assert.equal(l.url, 'https://mapy.com/fnc/v1/route?start=19.800000,41.300000&end=20.000000,41.600000&waypoints=19.900000,41.400000%3B19.950000,41.500000&routeType=car_fast&navigate=true');
+  const [w] = mapyLink({ stops: [], destination: { lat: 41.33, lng: 19.82 }, mode: 'walking' });
+  assert.equal(w.url, 'https://mapy.com/fnc/v1/route?end=19.820000,41.330000&routeType=foot_fast&navigate=true');
+  assert.deepEqual(mapyLink({ destination: null }), []);
+});
+
+test('mapyLink: oltre 15 tappe intermedie il link si divide; planLinks e tiranaLinks usano Mapy.com', () => {
+  const many = Array.from({ length: 20 }, (_, i) => ({ lat: 41 + i / 100, lng: 19.5 + i / 100 }));
+  const parts = mapyLink({ origin: null, stops: many.slice(0, -1), destination: many.at(-1) });
+  assert.equal(parts.length, 2);
+  assert.equal(parts[0].url.split('waypoints=')[1].split('&')[0].split('%3B').length, MAPY_MAX_WAYPOINTS);
+  assert.ok(parts[1].url.includes(`start=${many[15].lng.toFixed(6)},${many[15].lat.toFixed(6)}`));
+  const s = [{ lat: 41.4, lng: 19.8 }, { lat: 41.41, lng: 19.81 }];
+  assert.match(planLinks(s, { part: 'A' })[0].url, /^https:\/\/mapy\.com\/fnc\/v1\/route\?start=/);
+  assert.ok(!planLinks(s, { part: 'B' })[0].url.includes('start='));
+  const r = tiranaRoute({ places: [{ id: 'a', name: 'A', lat: 41.33, lng: 19.82, dur: 30 }], mode: 'walk' });
+  assert.match(tiranaLinks(r)[0].url, /routeType=foot_fast/);
 });

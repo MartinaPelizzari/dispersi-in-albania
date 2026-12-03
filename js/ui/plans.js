@@ -50,7 +50,7 @@ export function mount(root, ctx) {
       tc.plans === 4 && hasCap && tc.total > tetto ? h('p', { class: 'alert alert--warn', role: 'status' }, `Il totale supera il tetto di ${tc.total - tetto} €: conviene tagliare qualche tappa a pagamento.`) : null,
       h('p', { class: 'hint' }, 'Solo le tappe: pasti e benzina non sono compresi.'));
 
-    // Un piano sbloccato: tappe con orari stimati e costi, alternative, link a Google Maps
+    // Un piano sbloccato: tappe con orari stimati e costi, alternative, link di navigazione
     const planCard = (k) => {
       const e = byShift[k];
       if (!e) return h('section', { class: 'person-card is-sealed' }, h('h2', null, TURN_NAMES[k]), h('p', { class: 'hint' }, 'Ancora bloccato'));

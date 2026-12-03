@@ -6,7 +6,7 @@ import { localKey } from '../keys.js';
 import { now } from '../clock.js';
 import {
   shiftDay, shiftPart, parseHM, fmtHM, roundHandoff, checkConstraints, planTimeline, planSummary, durationWarnings, fmtDur,
-  cellPoint, planCost, toCost, STOP_COST_MAX, bestOrder, judgePlan, startPoint, planLinks, MAPS_NOTE, mapsNoteNeeded, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, IDEAL_MIN, IDEAL_MAX, A_START, B_START, A_END, B_END,
+  cellPoint, planCost, toCost, STOP_COST_MAX, bestOrder, judgePlan, startPoint, planLinks, planGoogleLinks, ALTS_MAX, ALT_TITLE_MAX, validAlts, swapWithMain, defaultAltTitle, SUNSET, EVENING_FROM, TAGS, TAG_LABELS, DURATIONS, LIMIT_A, LIMIT_B, IDEAL_MIN, IDEAL_MAX, A_START, B_START, A_END, B_END,
 } from '../logic.js';
 import { ZONES, classify, haversine } from '../zone.js';
 import { placesOf } from '../places.js';
@@ -16,6 +16,7 @@ import { TURN_NAMES } from './unlock.js';
 import { zoneMap } from './map.js';
 import { placeSearch, resultRow } from './place-search.js';
 import { mealWatcher, mealWinner } from './meal-watch.js';
+import { navLinks } from './nav-links.js';
 
 export const PROPOSAL_KEY = localKey('proposal');
 export const ALT_PROPOSAL_KEY = localKey('proposal-alt'); // proposta dell'AI da salvare come alternativa: { title, stops }
@@ -220,7 +221,7 @@ export function mount(root, ctx) {
     } else if (force || list.length) renderList();
   }
 
-  // "Apri in Google Maps": turno A parte da casa, altrimenti senza origine (Google usa la posizione attuale)
+  // "Apri in Mapy.com" (Google Maps come link secondario): turno A parte da casa, altrimenti dalla posizione attuale
   const linkBox = h('section', { class: 'card stack maps-box' });
   function renderLinks() {
     clear(linkBox);
@@ -228,12 +229,9 @@ export function mount(root, ctx) {
     const links = planLinks(stops, { part: m.part });
     linkBox.hidden = !links.length;
     if (!links.length) return;
-    linkBox.append(h('h2', null, 'Apri in Google Maps'),
+    linkBox.append(h('h2', null, 'Naviga con tutte le tappe'),
       h('p', { class: 'hint' }, m.part === 'A' ? 'Parte da casa e arriva all\'ultima tappa.' : 'Parte dalla tua posizione e arriva all\'ultima tappa.'),
-      ...links.map((l) => h('div', { class: 'maps-part' },
-        h('a', { class: 'btn btn--secondary btn--sm', href: l.url, target: '_blank', rel: 'noopener' }, icon('ExternalLink', { size: 16 }), l.parts > 1 ? `Apri in Google Maps, parte ${l.part}` : 'Apri in Google Maps'),
-        h('span', { class: 'hint' }, `${l.parts > 1 ? `Parte ${l.part}: ` : ''}${stops.slice(l.from - 1, l.to).map((x) => x.name).join(' → ')}`),
-        mapsNoteNeeded(l) ? h('span', { class: 'hint' }, `${MAPS_NOTE}.`) : null)));
+      navLinks({ mapy: links, google: planGoogleLinks(stops, { part: m.part }), names: (l) => stops.slice(l.from - 1, l.to).map((x) => x.name) }));
   }
 
   function renderList() {
