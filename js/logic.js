@@ -518,6 +518,36 @@ export function mealDistanceWarning(lastStop, option, cfg = CONFIG) {
   return min > cfg.mealMaxMin ? `"${option.name || 'Il posto'}" è a circa ${min} minuti di guida dall'ultima tappa: meglio entro ${cfg.mealMaxMin}.` : null;
 }
 
+// ---------- Pasti "sulla strada" ----------
+// Dove riparte il gruppo dopo il pasto, approssimato: per il pranzo l'inizio del pomeriggio dello stesso giorno (riassunto
+// di chi ha il turno B, ricavato dalla basis dei turni); per la cena la casa. Non si mostra mai: serve solo a calcolare
+// quanto un posto allunga il viaggio, senza rivelare la direzione.
+export function mealNextPoint(id, { basis, summaries, home = CONFIG.home } = {}) {
+  const [day, kind] = String(id).split('-');
+  if (kind === 'cena') return home;
+  if (!basis) return null;
+  const seat = SEATS.find((s) => scheduleShifts(basis).slots[s]?.shift === `${day}B`);
+  const sm = seat ? (summaries?.[seat] || basis[seat]) : null;
+  return sm?.startCell ? cellPoint(sm.startCell) : null;
+}
+// Da dove arriva il gruppo al pasto, approssimato (fine del turno di chi propone), per chi non conosce il suo piano.
+export function mealFromPoint(id, { basis, summaries } = {}) {
+  if (!basis) return null;
+  const [day, kind] = String(id).split('-');
+  const seat = SEATS.find((s) => scheduleShifts(basis).slots[s]?.shift === `${day}${kind === 'cena' ? 'B' : 'A'}`);
+  const sm = seat ? (summaries?.[seat] || basis[seat]) : null;
+  return sm?.endCell ? cellPoint(sm.endCell) : null;
+}
+// Minuti in più rispetto ad andare dritti dalla fine del turno al punto successivo
+export const mealDetour = (from, option, next, est = estDrive) => (from && option && next
+  ? Math.max(0, est(from, option) + est(option, next) - est(from, next)) : null);
+export const MEAL_ON_WAY_MIN = 15; // le aree dei riassunti sono approssimate (circa 5 km): sotto questa soglia è "sulla strada"
+export function mealDetourLabel(min, kind) {
+  if (min == null) return null;
+  if (min <= MEAL_ON_WAY_MIN) return kind === 'cena' ? 'Sulla strada di casa' : 'Sulla strada del pomeriggio';
+  return `Allunga il viaggio ${kind === 'cena' ? 'verso casa' : 'del pomeriggio'} di circa ${Math.round(min / 5) * 5} minuti`;
+}
+
 // ---------- Chat con l'AI (privata) ----------
 // Solo il titolare del posto la legge e la scrive (specchio di trips/{t}/chats/{s} nelle regole).
 export const CHAT_MAX = 60;

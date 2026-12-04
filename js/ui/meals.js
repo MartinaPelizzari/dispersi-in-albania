@@ -4,7 +4,7 @@ import { CONFIG } from '../config.js';
 import { localKey } from '../keys.js';
 import { generateMeals, explainAiError } from '../ai.js';
 import { now } from '../clock.js';
-import { shiftDay, shiftPart, mealOfShift, fmtHM, tiranaMinutes, A_END, B_START, B_END, tallyMeal, validMealOptions, mealDistanceWarning } from '../logic.js';
+import { shiftDay, shiftPart, mealOfShift, fmtHM, tiranaMinutes, A_END, B_START, B_END, tallyMeal, validMealOptions, mealDistanceWarning, mealNextPoint, mealFromPoint, mealDetour, mealDetourLabel } from '../logic.js';
 import { h, clear, fmtDay, icon, toast } from './dom.js';
 import { placeSearch } from './place-search.js';
 import { mealWatcher, mealIsOpen } from './meal-watch.js';
@@ -53,6 +53,15 @@ export function mount(root, ctx) {
   const myId = () => { const k = ctx.state.slot?.shift; return k ? `${shiftDay(k)}-${shiftPart(k) === 'A' ? 'pranzo' : 'cena'}` : null; };
   const locked = (id) => now() >= new Date(ctx.state.trip.shifts[ctx.state.slot.shift].end);
 
+  // "Sulla strada": quanto un posto allunga il viaggio verso la fase dopo (inizio del pomeriggio o casa), senza mostrare dove.
+  // Chi propone usa la sua ultima tappa; gli altri l'area approssimata dove finisce il turno di chi propone.
+  function onWay(id, place) {
+    const st = ctx.state;
+    const geo = { basis: st.basis, summaries: st.summaries, home: CONFIG.home };
+    const from = (id === myId() && lastStop) || mealFromPoint(id, geo);
+    return mealDetourLabel(mealDetour(from, place, mealNextPoint(id, geo)), id.split('-')[1]);
+  }
+
   function renderEditor() {
     const id = myId();
     if (!id) return;
@@ -77,8 +86,10 @@ export function mount(root, ctx) {
         return;
       }
       const warn = mealDistanceWarning(lastStop, p);
+      const way = onWay(myId(), p);
       editorBox.append(h('div', { class: 'meal-pick stack tight' },
-        h('div', { class: 'row between' }, h('div', null, h('p', { class: 'eyebrow' }, label), h('strong', null, p.name)),
+        h('div', { class: 'row between' }, h('div', null, h('p', { class: 'eyebrow' }, label), h('strong', null, p.name),
+          way ? h('p', { class: 'hint meal-way' }, icon('Route', { size: 14 }), ` ${way}`) : null),
           h('button', { class: 'btn btn--ghost btn--icon is-danger', type: 'button', 'aria-label': `Togli ${p.name}`, onclick: () => { draft[i] = null; touch(); renderEditor(); } }, icon('Trash2'))),
         warn ? h('p', { class: 'alert alert--warn' }, warn) : null,
         h('label', { class: 'sr', for: `mn${i}` }, `Nota su ${p.name}`),
@@ -161,6 +172,7 @@ export function mount(root, ctx) {
         h('div', { class: 'row between' }, h('strong', null, o.name),
           win ? h('span', { class: 'status status--ok' }, icon('Trophy', { size: 14 }), t.total === 4 ? 'Si va qui' : 'In testa') : null),
         o.note ? h('p', { class: 'tl-note' }, o.note) : null,
+        (() => { const way = onWay(id, o); return way ? h('p', { class: 'hint meal-way' }, icon('Route', { size: 14 }), ` ${way}`) : null; })(),
         h('a', { class: 'link', href: mapLink(o), target: '_blank', rel: 'noopener' }, icon('MapPin', { size: 14 }), 'Apri sulla mappa')),
       h('div', { class: 'meal-opt-vote' },
         h('span', { class: 'meal-count' }, h('b', null, t.counts[i]), t.counts[i] === 1 ? ' voto' : ' voti'),

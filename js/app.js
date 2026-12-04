@@ -2,7 +2,7 @@
 import { CONFIG, DEMO, PROVA } from './config.js';
 import { store, getSession, setSession, clearSession } from './store.js';
 import { now } from './clock.js';
-import { SEATS, shiftDay, shiftPart } from './logic.js';
+import { SEATS, shiftDay, shiftPart, mealNextPoint } from './logic.js';
 import { h, clear, fmtDayTime, icon, logo } from './ui/dom.js';
 import { buildSchedule } from './schedule.js';
 import { syncSwap, syncHandoff, trackShift } from './reschedule.js';
@@ -46,6 +46,8 @@ const ctx = {
       name: st.trip.names[SEATS.indexOf(ctx.seat)],
       handoff: shift && shiftPart(shift) === 'B' && st.handoffs?.[day]?.label !== 'Nessun piano' ? st.handoffs?.[day] || null : null,
       stops, alts,
+      // dove riparte il gruppo dopo il pasto (approssimato): solo per chiedere a Gemini posti sulla strada, mai mostrato
+      mealNext: meal ? mealNextPoint(meal.id, { basis: st.basis, summaries: st.summaries }) : null,
     };
   },
   async release() { // "non sono io": libera il posto prima dell'estrazione

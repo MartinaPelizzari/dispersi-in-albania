@@ -279,3 +279,34 @@ test('mapyLink: oltre 15 tappe intermedie il link si divide; planLinks e tiranaL
   const r = tiranaRoute({ places: [{ id: 'a', name: 'A', lat: 41.33, lng: 19.82, dur: 30 }], mode: 'walk' });
   assert.match(tiranaLinks(r)[0].url, /%3A131%7D/);
 });
+
+test('pasti sulla strada: punto successivo, deviazione e testo, senza rivelare la direzione', async () => {
+  const L = await import('../js/logic.js');
+  const { mealPrompt } = await import('../js/prompts.js');
+  const cell = (lat, lng) => ({ lat: Math.round(lat * 20), lng: Math.round(lng * 20) });
+  const sm = (a, b) => ({ startCell: cell(...a), endCell: cell(...b), durMin: 180, lightMin: 0, eveningMin: 0 });
+  const basis = { s1: sm([41.6, 19.7], [41.7, 19.6]), s2: sm([41.0, 19.9], [40.9, 20.0]), s3: sm([41.3, 20.2], [41.3, 20.3]), s4: sm([41.3, 19.4], [41.3, 19.3]) };
+  const slots = L.scheduleShifts(basis).slots;
+  const seatB = L.SEATS.find((s) => slots[s].shift === 'satB');
+  const seatA = L.SEATS.find((s) => slots[s].shift === 'satA');
+  assert.deepEqual(L.mealNextPoint('sat-pranzo', { basis }), L.cellPoint(basis[seatB].startCell));
+  assert.deepEqual(L.mealFromPoint('sat-pranzo', { basis }), L.cellPoint(basis[seatA].endCell));
+  assert.deepEqual(L.mealNextPoint('sat-cena', { basis, home: { lat: 1, lng: 2 } }), { lat: 1, lng: 2 });
+  assert.equal(L.mealNextPoint('sat-pranzo', { basis: null }), null);
+  // un posto a metà strada non allunga, uno fuori strada sì
+  const from = { lat: 41.3, lng: 19.8 }; const next = { lat: 41.5, lng: 19.8 };
+  assert.ok(L.mealDetour(from, { lat: 41.4, lng: 19.8 }, next) <= 1);
+  const far = L.mealDetour(from, { lat: 41.4, lng: 20.3 }, next);
+  assert.ok(far > L.MEAL_ON_WAY_MIN);
+  assert.equal(L.mealDetourLabel(3, 'pranzo'), 'Sulla strada del pomeriggio');
+  assert.equal(L.mealDetourLabel(3, 'cena'), 'Sulla strada di casa');
+  assert.match(L.mealDetourLabel(far, 'pranzo'), /^Allunga il viaggio del pomeriggio di circa \d+ minuti$/);
+  assert.equal(L.mealDetourLabel(null, 'pranzo'), null);
+  // Gemini riceve il punto solo se c'è, e gli si chiede di non nominarlo
+  const base = { meal: { day: 'sat' }, lastStop: { name: 'X', lat: 41.3, lng: 19.8 } };
+  assert.ok(!mealPrompt(base, 'pranzo').includes('riparte da'));
+  const p = mealPrompt({ ...base, mealNext: next }, 'pranzo');
+  assert.match(p, /riparte da un'area intorno a \(41\.50, 19\.80\)/);
+  assert.match(p, /Non nominare quel punto/);
+  assert.ok(!/\$\{|undefined/.test(p));
+});
